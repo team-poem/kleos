@@ -123,6 +123,32 @@ switch (command) {
     }
     break;
   }
+  case 'redact': {
+    const { redactSessions, auditSessions } = await import('./src/redactor.js');
+    if (args.includes('--audit')) {
+      const report = auditSessions();
+      console.log(`audited ${report.sessions} redacted sessions`);
+      if (report.unredacted.length > 0) {
+        console.log(`unredacted sessions: ${report.unredacted.length} (run \`kleos redact\`)`);
+      }
+      if (report.staleRules.length > 0) {
+        console.log(`stale rules: ${report.staleRules.length} sessions redacted by an older rules version`);
+      }
+      const leaky = Object.entries(report.residualBySession);
+      if (leaky.length > 0) {
+        console.error(`RESIDUAL SECRETS in ${leaky.length} session(s):`);
+        for (const [id, residual] of leaky) console.error(`  ${id}: ${JSON.stringify(residual)}`);
+        process.exit(1);
+      }
+      console.log('residual secrets: 0 (known patterns)');
+      break;
+    }
+    const stats = await redactSessions();
+    const hitSummary = Object.entries(stats.hits).map(([t, n]) => `${t}:${n}`).join(' ') || 'none';
+    console.log(`redacted ${stats.sessions} sessions (skipped ${stats.skippedNoSource} without source)`);
+    console.log(`hits — ${hitSummary}`);
+    break;
+  }
   case 'help':
   case '--help':
   case undefined: {

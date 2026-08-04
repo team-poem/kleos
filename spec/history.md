@@ -201,3 +201,44 @@ M2 게이트("실제로 과거 세션을 열어보는가")를 향한 첫 열람 
 ### 다음 후보
 
 `kleos watch`, 웹 뷰어(화면 ①②③), M3 리댁션 엔진 착수, 원본 복사 정책.
+
+## 2026-08-04 (루프 6회차) — M3 리댁션 엔진
+
+### 목적
+
+fail-closed 싱크의 전제인 리댁션 엔진 + 감사 게이트 (스펙 4-5,
+게이트: 알려진 패턴 시크릿 잔존 0건).
+
+### 진행·결정
+
+- `src/redact.js` (순수) — 3계층: ① 패턴(sk-/ghp-/AKIA/JWT/xox/Bearer/개인키
+  블록/대입문 — 키 이름은 보존하고 값만 마스킹) ② 소스 기반(.env·credentials·
+  .pem·id_rsa 류를 만진 tool_result 전체 마스킹 — 미지 포맷 시크릿 방어)
+  ③ 홈경로 → `~` (PII). `RULES_VERSION` 상수로 룰 버전 관리, manifest에 기록.
+- `src/redactor.js` (I/O) — 세션별 `redacted.jsonl` 생성 + manifest.redaction
+  갱신. `kleos redact` / `kleos redact --audit` (잔존 발견 시 exit 1).
+
+### 검증 중 잡은 결함 2건 (audit 게이트의 성과)
+
+1. **audit 도메인 불일치**: 직렬화된 JSON 원문을 스캔하니 이스케이프 `\n`이
+   값처럼 매칭되는 오탐 4건 → audit을 리댁터와 같은 도메인(디코딩된 문자열
+   값)으로 이동(`auditEvents`). 오탐 소멸.
+2. **JSON 구조 키-값 빈틈**: `{"token": "…"}` 형태는 문자열 단독 패턴으로
+   안 잡힘 → credential 키 이름 인식 마스킹 추가.
+
+### 검증
+
+- 테스트 20건 통과 (합성 시크릿 픽스처 7건 추가).
+- 실데이터 55세션: 마스킹 히트 — home-path 21,382 / credential 330 /
+  sensitive-file 9 / github-token 8 / jwt 4 / api-key 3 / aws-key 1.
+  `kleos redact --audit` **잔존 0건. M3 리댁션 게이트 통과.**
+
+### 알려진 이슈
+
+- `kleos index --all` 재색인이 manifest.redaction을 초기화하므로 재색인 후
+  `kleos redact` 재실행 필요 — 싱크(M3 잔여)가 fail-closed로 걸러줄 예정.
+
+### 다음 후보
+
+M3 잔여: `kleos sync`(S3 호환/git 백엔드, redacted+manifest만 업로드,
+fail-closed). 그 외: `kleos watch`, 웹 뷰어.
