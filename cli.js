@@ -67,7 +67,8 @@ switch (command) {
       process.exit(1);
     }
     if (found.kind === 'commit') {
-      console.log(`commit ${found.shas.join(', ')} was produced by:`);
+      const labels = found.shas.map((sha, i) => `${sha}${found.repos[i] ? ` (${found.repos[i]})` : ''}`);
+      console.log(`commit ${labels.join(', ')} was produced by:`);
     }
     for (const id of found.sessionIds) printSession(id, index.sessions[id]);
     break;

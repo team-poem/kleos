@@ -82,9 +82,10 @@ export async function indexTranscripts({
         humanPrompts: manifest.counts.humanPrompts,
       };
       for (const commit of manifest.commits) {
-        const sessions = new Set(index.commits[commit.sha] ?? []);
-        sessions.add(sessionId);
-        index.commits[commit.sha] = [...sessions];
+        const entry = index.commits[commit.sha] ?? { sessions: [], repo: null };
+        if (!entry.sessions.includes(sessionId)) entry.sessions.push(sessionId);
+        entry.repo = commit.repo ?? entry.repo;
+        index.commits[commit.sha] = entry;
       }
       stats.commits += manifest.commits.length;
       stats.indexed += 1;
@@ -107,8 +108,8 @@ export function findInIndex(index, query) {
   if (sessionIds.length > 0) return { kind: 'session', sessionIds };
   const shas = Object.keys(index.commits).filter((sha) => sha.startsWith(q));
   if (shas.length > 0) {
-    const ids = new Set(shas.flatMap((sha) => index.commits[sha]));
-    return { kind: 'commit', shas, sessionIds: [...ids] };
+    const ids = new Set(shas.flatMap((sha) => index.commits[sha].sessions ?? []));
+    return { kind: 'commit', shas, repos: shas.map((sha) => index.commits[sha].repo), sessionIds: [...ids] };
   }
   return { kind: 'none', sessionIds: [] };
 }

@@ -25,6 +25,18 @@ export function extractTitle(events) {
   return null;
 }
 
+// A shell command may change directory before committing ("cd /x && git commit"),
+// so the event's cwd alone can misattribute the commit's repo. Take the first
+// `cd <path>` in the command as the effective working directory.
+export function effectiveCommandCwd(command, eventCwd) {
+  const m = (command ?? '').match(/(?:^|&&|;|\|\|)\s*cd\s+("([^"]+)"|'([^']+)'|[^\s;&|]+)/);
+  if (!m) return eventCwd ?? null;
+  let dir = m[2] ?? m[3] ?? m[1];
+  if (dir.startsWith('~')) return dir; // resolved later against homedir by the caller's fs layer
+  if (!dir.startsWith('/') && eventCwd) return `${eventCwd}/${dir}`;
+  return dir;
+}
+
 // E1 evidence: a Bash tool_use running `git commit`, whose tool_result echoes
 // the "[branch sha] subject" line. Confirmed-link quality, retroactive.
 export function extractCommits(events) {
@@ -34,7 +46,9 @@ export function extractCommits(events) {
     for (const block of contentBlocks(e)) {
       if (block.type === 'tool_use' && block.name === 'Bash'
           && /\bgit\b[^\n]*\bcommit\b/.test(block.input?.command ?? '')) {
-        commitToolUses.set(block.id, block.input.command);
+        commitToolUses.set(block.id, {
+          cwd: effectiveCommandCwd(block.input.command, e.cwd),
+        });
       }
     }
   }
@@ -44,11 +58,12 @@ export function extractCommits(events) {
     if (e.type !== 'user') continue;
     for (const block of contentBlocks(e)) {
       if (block.type !== 'tool_result' || !commitToolUses.has(block.tool_use_id)) continue;
+      const { cwd } = commitToolUses.get(block.tool_use_id);
       const text = textOfToolResult(block.content);
       for (const m of text.matchAll(/\[[^\[\]\n]*?\b([0-9a-f]{7,40})\]/g)) {
         if (seen.has(m[1])) continue;
         seen.add(m[1]);
-        commits.push({ sha: m[1], evidence: ['bash-output'] });
+        commits.push({ sha: m[1], evidence: ['bash-output'], cwd });
       }
     }
   }
@@ -132,6 +147,13 @@ export function buildManifest(events, { sessionId, sourcePath, resolveRepo }) {
   const mainCwd = [...cwdCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   const canonicalId = resolveRepo ? resolveRepo(mainCwd) : null;
 
+  // Commits are attributed per commit: the repo of the command's effective cwd
+  // wins over the session-dominant repo (a session can commit to many repos).
+  const commits = extractCommits(events).map(({ cwd, ...commit }) => ({
+    ...commit,
+    repo: (resolveRepo ? resolveRepo(cwd) : null) ?? canonicalId,
+  }));
+
   return {
     schemaVersion: 1,
     sessionId,
@@ -142,7 +164,7 @@ export function buildManifest(events, { sessionId, sourcePath, resolveRepo }) {
     timeRange: [tMin, tMax],
     models: [...models].sort(),
     usage,
-    commits: extractCommits(events),
+    commits,
     prs: extractPrs(events),
     filesTouched: extractFilesTouched(events),
     counts: { humanPrompts, toolCalls, subagentEvents },

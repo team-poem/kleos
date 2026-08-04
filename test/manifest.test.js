@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { readTranscript } from '../src/transcript.js';
 import { normalizeRemote } from '../src/git.js';
-import { buildManifest, extractCommits, isHumanPrompt } from '../src/manifest.js';
+import { buildManifest, extractCommits, effectiveCommandCwd, isHumanPrompt } from '../src/manifest.js';
 
 // Synthetic fixtures only — never real transcript lines (see testing.md).
 
@@ -34,7 +34,35 @@ test('extractCommits pairs git commit tool_use with result sha', () => {
   ];
   // t2 is git status; regex on command must not treat it as commit
   const commits = extractCommits(events);
-  assert.deepEqual(commits, [{ sha: '4db5188', evidence: ['bash-output'] }]);
+  assert.deepEqual(commits, [{ sha: '4db5188', evidence: ['bash-output'], cwd: null }]);
+});
+
+test('effectiveCommandCwd honors a cd prefix in the command', () => {
+  assert.equal(effectiveCommandCwd('git commit -m x', '/home/a'), '/home/a');
+  assert.equal(effectiveCommandCwd('cd /other/repo && git commit -m x', '/home/a'), '/other/repo');
+  assert.equal(effectiveCommandCwd('cd sub && git commit', '/home/a'), '/home/a/sub');
+  assert.equal(effectiveCommandCwd('cd "/with space/r" && git commit', '/home/a'), '/with space/r');
+});
+
+test('commits are attributed to the repo of their effective cwd', () => {
+  const events = [
+    { type: 'user', cwd: '/home/main-repo', message: { content: 'go' } },
+    {
+      type: 'assistant',
+      cwd: '/home/main-repo',
+      message: {
+        content: [{
+          type: 'tool_use', id: 'c1', name: 'Bash',
+          input: { command: 'cd /home/other-repo && git commit -am x' },
+        }],
+      },
+    },
+    toolResult('c1', '[main abc1234] x'),
+  ];
+  const repoByCwd = { '/home/main-repo': 'github.com/t/main', '/home/other-repo': 'github.com/t/other' };
+  const m = buildManifest(events, { sessionId: 's', resolveRepo: (cwd) => repoByCwd[cwd] ?? null });
+  assert.equal(m.repo.canonicalId, 'github.com/t/main');
+  assert.equal(m.commits[0].repo, 'github.com/t/other');
 });
 
 test('human prompt detection excludes tool results, sidechains, meta', () => {
@@ -64,7 +92,7 @@ test('buildManifest aggregates fields and tolerates unknown events', () => {
   const m = buildManifest(events, { sessionId: 's1', resolveRepo: () => 'github.com/team-poem/kleos' });
   assert.equal(m.title, 'fix the loop');
   assert.equal(m.repo.canonicalId, 'github.com/team-poem/kleos');
-  assert.deepEqual(m.commits, [{ sha: 'abc1234', evidence: ['bash-output'] }]);
+  assert.deepEqual(m.commits, [{ sha: 'abc1234', evidence: ['bash-output'], repo: 'github.com/team-poem/kleos' }]);
   assert.deepEqual(m.filesTouched, ['src/a.js']); // relativized against cwd
   assert.equal(m.counts.humanPrompts, 1);
   assert.equal(m.counts.toolCalls, 2);

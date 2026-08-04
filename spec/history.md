@@ -79,3 +79,33 @@ spec/code/* + spec/history.md)를 이식하고, 스펙 M1(소급 인덱서)을 �
   (schemaVersion 1). 추출기는 순수 함수 — M2 뷰어는 manifest/index.json만
   읽으면 된다.
 - `index.json`: `{ sessions: {id -> row}, commits: {sha -> [sessionId]}, generatedAt }`.
+
+## 2026-08-04 (루프 2회차) — 커밋 단위 리포 귀속
+
+### 목적
+
+알려진 이슈 1: 커밋 리포 귀속이 세션 최빈 cwd 기준이라, 한 세션이 여러 리포에
+커밋하면 오귀속되는 문제 수정.
+
+### 진행·결정
+
+- `effectiveCommandCwd(command, eventCwd)` 추가 — Bash 커맨드의 선두
+  `cd <path>`(따옴표·상대경로 처리)를 인식해 커밋의 실효 cwd를 구한다.
+  이벤트 cwd는 하네스 작업 디렉토리라 `cd X && git commit` 패턴에서 틀리기 때문.
+- `extractCommits`가 커밋별 cwd를 수집하고, `buildManifest`가 커밋별
+  `repo`(실효 cwd의 canonical ID, 실패 시 세션 repo 폴백)를 기록.
+- `index.json`의 commits 맵 형태 변경: `sha -> [sessionId]` 에서
+  `sha -> { sessions: [...], repo }` 로. 인덱스는 재생성 가능하므로 마이그레이션
+  없이 `--all` 재색인으로 전환.
+- `kleos show <sha>` 출력에 커밋 리포 표기.
+
+### 검증
+
+- 테스트 7건 통과 (cd 프리픽스 4케이스, 커밋별 귀속 픽스처 포함).
+- 실데이터 55세션 재색인(0.4s, 에러 0, 커밋 20건). 오귀속 실례였던
+  `4db5188`(dsu-fde 세션에서 kleos 리포에 커밋)이
+  `github.com/team-poem/kleos`로 정확히 귀속됨을 확인.
+
+### 다음 후보
+
+E2(시간창 교차) 조인, `kleos watch`, E3 트레일러 훅, index.db 전환 검토.
