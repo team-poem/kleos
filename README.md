@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/team-poem/kleos/main/assets/banner.svg" alt="KLEOS — κλέος. deeds vanish; the record endures. Agent session provenance." width="100%">
+</p>
+
 # kleos
 
 > κλέος — deeds vanish; the record endures.
