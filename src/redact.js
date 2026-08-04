@@ -50,14 +50,16 @@ function walk(value, redactFn, hits) {
   if (value && typeof value === 'object') {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
+      // Keys carry data too (path-keyed maps like trackedFileBackups).
+      const key = redactFn(k);
       // A credential-named key hides its value from string-level patterns
       // ({"token": "..."}), so the key itself is the evidence.
       if (CREDENTIAL_KEY_RE.test(k) && typeof v === 'string' && v.length >= 6) {
         hits.credential = (hits.credential ?? 0) + 1;
-        out[k] = '[REDACTED:credential]';
+        out[key] = '[REDACTED:credential]';
         continue;
       }
-      out[k] = walk(v, redactFn, hits);
+      out[key] = walk(v, redactFn, hits);
     }
     return out;
   }

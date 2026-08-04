@@ -242,3 +242,40 @@ fail-closed 싱크의 전제인 리댁션 엔진 + 감사 게이트 (스펙 4-5,
 
 M3 잔여: `kleos sync`(S3 호환/git 백엔드, redacted+manifest만 업로드,
 fail-closed). 그 외: `kleos watch`, 웹 뷰어.
+
+## 2026-08-04 (루프 7회차) — M3 완성: fail-closed 싱크
+
+### 목적
+
+`kleos sync` — StoreBackend 포트 + fail-closed 업로드로 M3 잔여 완성.
+
+### 진행·결정
+
+- `src/store.js` — StoreBackend 포트. MVP 백엔드는 `file://`(공유폴더/NAS
+  셀프호스팅). S3 호환은 같은 포트의 다음 구현. `kleos init --store <url>`로
+  `~/.kleos/config.json`에 설정.
+- `src/sync.js` — `syncEligibility`(순수, fail-closed): 리댁션 미적용 /
+  룰 구버전 / **redacted가 원본보다 오래됨(stale)** 전부 거부.
+  업로드 대상은 redacted.jsonl + 공유용 manifest 뿐 — 원본 transcript는
+  코드 경로 자체가 없음.
+- `kleos sync [--dry-run]` CLI.
+
+### 검증 중 잡은 결함 2건 (스토어 전수 감사의 성과)
+
+1. **manifest 원문 업로드**: cwd·source.path의 홈경로가 그대로 나감 —
+   스펙 4-4("공유본에서 cwd 마스킹") 위반 → `sharedManifest()`로 공유 시점에
+   경로 마스킹한 사본을 업로드 (로컬 manifest는 로컬 열람용으로 원문 유지).
+2. **객체 키 리댁션 누락**: `trackedFileBackups` 같은 경로-키 맵의 키가
+   마스킹 안 됨 (10개 세션 잔존) → walk()가 키에도 리댁션 적용.
+
+### 검증
+
+- 테스트 26건 통과 (fail-closed 5케이스, 원본 비업로드, dry-run, 키/공유
+  manifest 마스킹).
+- 실데이터 엔드투엔드: scratch `file://` 스토어에 55세션 업로드 후 전수 감사 —
+  **원본 transcript 0, 홈경로 잔존 0, 시크릿 잔존 0.** stale 게이트는
+  실전에서도 발화(진행 중인 라이브 세션이 정확히 거부됨 → 재리댁션 후 통과).
+
+### 남은 조각
+
+M2 웹 뷰어(화면 ①②③), `kleos watch`, S3 백엔드, PR 딥링크(M4).

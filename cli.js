@@ -10,9 +10,12 @@ import {
 const HELP = `kleos — agent session provenance. Deeds vanish; the record endures.
 
 Usage:
-  kleos init                  create the local archive directory
+  kleos init [--store <url>]  create the local archive; set team store; install git hook
   kleos index [--all]         index Claude Code transcripts (--all: full rescan)
-  kleos show <session|sha>    show sessions by session-id or commit-sha prefix
+  kleos show <session|sha> [--timeline] [--tools]
+                              show sessions; --timeline renders the conversation
+  kleos redact [--audit]      create shareable redacted copies; --audit checks residue
+  kleos sync [--dry-run]      upload redacted+manifest to the team store (fail-closed)
   kleos help                  show this help
 `;
 
@@ -70,6 +73,13 @@ switch (command) {
   case 'init': {
     mkdirSync(join(DEFAULT_ARCHIVE_ROOT, 'sessions'), { recursive: true });
     console.log(`archive ready at ${DEFAULT_ARCHIVE_ROOT}`);
+    const storeArg = args.indexOf('--store');
+    if (storeArg !== -1 && args[storeArg + 1]) {
+      const { loadConfig, saveConfig, createStore } = await import('./src/store.js');
+      createStore(args[storeArg + 1]); // validates the url
+      saveConfig({ ...loadConfig(), store: args[storeArg + 1] });
+      console.log(`team store set: ${args[storeArg + 1]}`);
+    }
     const { installHook } = await import('./src/hook.js');
     const result = installHook(process.cwd());
     if (result === 'installed') {
@@ -120,6 +130,27 @@ switch (command) {
         process.exit(1);
       }
       await printTimeline(found.sessionIds[0], { includeTools: args.includes('--tools') });
+    }
+    break;
+  }
+  case 'sync': {
+    const { loadConfig, createStore } = await import('./src/store.js');
+    const { syncSessions } = await import('./src/sync.js');
+    const config = loadConfig();
+    if (!config.store) {
+      console.error('no team store configured — run `kleos init --store file:///path/to/store`');
+      process.exit(1);
+    }
+    const store = createStore(config.store);
+    const stats = syncSessions(store, { dryRun: args.includes('--dry-run') });
+    const verb = stats.dryRun ? 'would upload' : 'uploaded';
+    console.log(`${verb} ${stats.uploaded} sessions to ${config.store}`);
+    if (stats.skipped.length > 0) {
+      const byReason = {};
+      for (const s of stats.skipped) byReason[s.reason] = (byReason[s.reason] ?? 0) + 1;
+      for (const [reason, n] of Object.entries(byReason)) {
+        console.log(`skipped ${n}: ${reason}`);
+      }
     }
     break;
   }
