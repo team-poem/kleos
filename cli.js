@@ -133,6 +133,17 @@ switch (command) {
     }
     break;
   }
+  case 'serve': {
+    const { createViewer } = await import('./src/server.js');
+    const portArg = args.indexOf('--port');
+    const port = portArg !== -1 ? Number(args[portArg + 1]) : 4747;
+    const server = createViewer({ archiveRoot: DEFAULT_ARCHIVE_ROOT });
+    server.listen(port, '127.0.0.1', () => {
+      console.log(`kleos viewer at http://127.0.0.1:${port}`);
+      console.log('deep links: /s/<session>  /c/<commit-sha>');
+    });
+    break;
+  }
   case 'sync': {
     const { loadConfig, createStore } = await import('./src/store.js');
     const { syncSessions } = await import('./src/sync.js');

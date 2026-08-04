@@ -49,9 +49,13 @@ Zero runtime dependencies. Node >= 18.
 
 ## Roadmap
 
-- **M1 indexer** ✅ retroactive indexing, manifest + commit join
-- **M2 local viewing** — session timeline viewer, `kleos watch`
-- **M3 redaction + sync** — fail-closed team sharing
-- **M4 team pilot** — PR deep links
+- **M1 indexer** ✅ retroactive indexing, manifest + triple-evidence commit join
+  (bash-output / time-window / Agent-Session trailer)
+- **M2 local viewing** ✅ `kleos show --timeline`, web viewer (`kleos serve`:
+  session list, timeline, `/c/<sha>` deep links)
+- **M3 redaction + sync** ✅ pattern/source/PII redaction with audit gate,
+  fail-closed `kleos sync` to a self-hosted store
+- **M4 team pilot** — PR deep links in comments, teammate onboarding, S3 backend,
+  `kleos watch`
 
 Spec: [`spec/kleos-mvp-spec.html`](spec/kleos-mvp-spec.html) · PRD: [`spec/prd.md`](spec/prd.md) · Dev log: [`spec/history.md`](spec/history.md)
