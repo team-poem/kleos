@@ -132,27 +132,57 @@
     <text class="fadeup l1" x="462" y="156">K</text>
     <text class="fadeup l2" x="531" y="156">L</text>
     <text class="fadeup l3" x="600" y="156">E</text>
-    <text class="fadeup l4" x="669" y="156">O</text>
     <text class="fadeup l5" x="738" y="156">S</text>
   </g>
 
+  <!-- 검투사 — 타이틀의 O 자리 (방패 = O) -->
+  <g class="fadeup l4">
+    <!-- 투구 쓴 머리 -->
+    <path d="M652 86 Q669 52 686 86 Z" fill="#8a6d3b"/>
+    <path d="M655 108 V94 Q655 76 669 74 Q683 76 683 94 V108 Z" fill="url(#bronze)"/>
+    <circle cx="663" cy="91" r="2.6" fill="#0a0d13"/>
+    <circle cx="675" cy="91" r="2.6" fill="#0a0d13"/>
+    <rect x="666.6" y="95" width="4.8" height="10" fill="#0a0d13"/>
+    <!-- 다리 -->
+    <rect x="658" y="150" width="9" height="32" fill="url(#bronze)"/>
+    <rect x="671" y="150" width="9" height="32" fill="url(#bronze)"/>
+    <rect x="653" y="182" width="15" height="5" rx="2" fill="#8a6d3b"/>
+    <rect x="670" y="182" width="15" height="5" rx="2" fill="#8a6d3b"/>
+    <!-- 칼 든 팔 — 휘두르는 모션 -->
+    <g>
+      <path d="M694 126 L714 102 L721 108 L701 132 Z" fill="url(#bronze)"/>
+      <path d="M713 101 L736 58 L743 62 L720 106 Z" fill="#e5ddc8"/>
+      <line x1="708" y1="94" x2="728" y2="105" stroke="#8a6d3b" stroke-width="5" stroke-linecap="round"/>
+      <animateTransform attributeName="transform" type="rotate" values="-6 699 128;7 699 128;-6 699 128" dur="3.6s" repeatCount="indefinite"/>
+    </g>
+    <!-- 검광 -->
+    <path d="M741 54 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 Z" fill="#f6e9b2">
+      <animate attributeName="opacity" values="0;1;0" dur="2.4s" repeatCount="indefinite"/>
+    </path>
+    <!-- 방패 = O -->
+    <circle cx="669" cy="124" r="32" fill="url(#bronze)"/>
+    <circle cx="669" cy="124" r="32" fill="none" stroke="#8a6d3b" stroke-width="4"/>
+    <circle cx="669" cy="124" r="21" fill="none" stroke="#0a0d13" stroke-width="1.5" opacity="0.35"/>
+    <circle cx="669" cy="124" r="7" fill="#8a6d3b"/>
+  </g>
+
   <!-- 서브타이틀 -->
-  <text class="fadeup sub" x="600" y="198" text-anchor="middle"
+  <text class="fadeup sub" x="600" y="207" text-anchor="middle"
         font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="20" fill="#a9b4c6">κλέος — deeds vanish; the record endures.</text>
 
   <!-- 월계수 + 캡션 -->
   <g class="fadeup line3">
     <g fill="#a58a3d" opacity="0.9">
-      <path d="M372 228 q28 10 56 2" fill="none" stroke="#a58a3d" stroke-width="2"/>
-      <ellipse cx="382" cy="226" rx="7" ry="3" transform="rotate(24 382 226)"/>
-      <ellipse cx="400" cy="231" rx="7" ry="3" transform="rotate(12 400 231)"/>
-      <ellipse cx="418" cy="232" rx="7" ry="3"/>
-      <path d="M828 228 q-28 10 -56 2" fill="none" stroke="#a58a3d" stroke-width="2"/>
-      <ellipse cx="818" cy="226" rx="7" ry="3" transform="rotate(-24 818 226)"/>
-      <ellipse cx="800" cy="231" rx="7" ry="3" transform="rotate(-12 800 231)"/>
-      <ellipse cx="782" cy="232" rx="7" ry="3"/>
+      <path d="M372 237 q28 10 56 2" fill="none" stroke="#a58a3d" stroke-width="2"/>
+      <ellipse cx="382" cy="235" rx="7" ry="3" transform="rotate(24 382 235)"/>
+      <ellipse cx="400" cy="240" rx="7" ry="3" transform="rotate(12 400 240)"/>
+      <ellipse cx="418" cy="241" rx="7" ry="3"/>
+      <path d="M828 237 q-28 10 -56 2" fill="none" stroke="#a58a3d" stroke-width="2"/>
+      <ellipse cx="818" cy="235" rx="7" ry="3" transform="rotate(-24 818 235)"/>
+      <ellipse cx="800" cy="240" rx="7" ry="3" transform="rotate(-12 800 240)"/>
+      <ellipse cx="782" cy="241" rx="7" ry="3"/>
     </g>
-    <text x="600" y="237" text-anchor="middle" font-family="-apple-system, 'Segoe UI', sans-serif"
+    <text x="600" y="246" text-anchor="middle" font-family="-apple-system, 'Segoe UI', sans-serif"
           font-size="13" letter-spacing="6" fill="#d4a843">AGENT SESSION PROVENANCE</text>
   </g>
 </svg>
