@@ -25,6 +25,36 @@ function loadIndexOrExit() {
   return JSON.parse(readFileSync(indexPath, 'utf8'));
 }
 
+const MARKS = { human: '●', assistant: '○', tool: '·', commit: '✓' };
+
+function oneLine(text, max = 110) {
+  const flat = text.replace(/\s*\n\s*/g, ' ⏎ ').trim();
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
+async function printTimeline(sessionId, { includeTools }) {
+  const manifestPath = join(DEFAULT_ARCHIVE_ROOT, 'sessions', sessionId, 'manifest.json');
+  if (!existsSync(manifestPath)) {
+    console.error(`no manifest for ${sessionId} — run \`kleos index\` first`);
+    process.exit(1);
+  }
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  if (!manifest.source?.path || !existsSync(manifest.source.path)) {
+    console.error('original transcript is not available on this machine');
+    process.exit(1);
+  }
+  const { readTranscript } = await import('./src/transcript.js');
+  const { buildTimeline } = await import('./src/timeline.js');
+  const { events } = await readTranscript(manifest.source.path);
+  const dim = process.stdout.isTTY ? (s) => `\x1b[2m${s}\x1b[0m` : (s) => s;
+  console.log('');
+  for (const entry of buildTimeline(events, { includeTools })) {
+    const hhmm = entry.time ? entry.time.slice(11, 16) : '--:--';
+    const line = `  ${MARKS[entry.kind]} [${hhmm}] ${entry.label}: ${oneLine(entry.text)}`;
+    console.log(entry.kind === 'tool' ? dim(line) : line);
+  }
+}
+
 function printSession(id, row) {
   const range = row.timeRange?.map((t) => t ?? '?').join(' → ');
   console.log(`  ${id}`);
@@ -64,14 +94,15 @@ switch (command) {
     break;
   }
   case 'show': {
-    if (!args[0]) {
-      console.error('usage: kleos show <session-id|commit-sha>');
+    const query = args.find((a) => !a.startsWith('--'));
+    if (!query) {
+      console.error('usage: kleos show <session-id|commit-sha> [--timeline] [--tools]');
       process.exit(1);
     }
     const index = loadIndexOrExit();
-    const found = findInIndex(index, args[0]);
+    const found = findInIndex(index, query);
     if (found.kind === 'none') {
-      console.error(`nothing matches "${args[0]}"`);
+      console.error(`nothing matches "${query}"`);
       process.exit(1);
     }
     if (found.kind === 'commit') {
@@ -83,6 +114,13 @@ switch (command) {
       console.log(`commit ${labels.join(', ')} was produced by:`);
     }
     for (const id of found.sessionIds) printSession(id, index.sessions[id]);
+    if (args.includes('--timeline')) {
+      if (found.sessionIds.length !== 1) {
+        console.error('--timeline needs exactly one matching session');
+        process.exit(1);
+      }
+      await printTimeline(found.sessionIds[0], { includeTools: args.includes('--tools') });
+    }
     break;
   }
   case 'help':

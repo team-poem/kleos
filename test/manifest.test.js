@@ -34,7 +34,7 @@ test('extractCommits pairs git commit tool_use with result sha', () => {
   ];
   // t2 is git status; regex on command must not treat it as commit
   const commits = extractCommits(events);
-  assert.deepEqual(commits, [{ sha: '4db5188', evidence: ['bash-output'], cwd: null }]);
+  assert.deepEqual(commits, [{ sha: '4db5188', evidence: ['bash-output'], cwd: null, timestamp: null }]);
 });
 
 test('effectiveCommandCwd honors a cd prefix in the command', () => {
@@ -92,7 +92,7 @@ test('buildManifest aggregates fields and tolerates unknown events', () => {
   const m = buildManifest(events, { sessionId: 's1', resolveRepo: () => 'github.com/team-poem/kleos' });
   assert.equal(m.title, 'fix the loop');
   assert.equal(m.repo.canonicalId, 'github.com/team-poem/kleos');
-  assert.deepEqual(m.commits, [{ sha: 'abc1234', evidence: ['bash-output'], repo: 'github.com/team-poem/kleos' }]);
+  assert.deepEqual(m.commits, [{ sha: 'abc1234', evidence: ['bash-output'], timestamp: null, repo: 'github.com/team-poem/kleos' }]);
   assert.deepEqual(m.filesTouched, ['src/a.js']); // relativized against cwd
   assert.equal(m.counts.humanPrompts, 1);
   assert.equal(m.counts.toolCalls, 2);

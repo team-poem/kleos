@@ -63,7 +63,7 @@ export function extractCommits(events) {
       for (const m of text.matchAll(/\[[^\[\]\n]*?\b([0-9a-f]{7,40})\]/g)) {
         if (seen.has(m[1])) continue;
         seen.add(m[1]);
-        commits.push({ sha: m[1], evidence: ['bash-output'], cwd });
+        commits.push({ sha: m[1], evidence: ['bash-output'], cwd, timestamp: e.timestamp ?? null });
       }
     }
   }
