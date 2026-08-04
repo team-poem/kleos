@@ -1,0 +1,81 @@
+# [HISTORY] Kleos
+
+> Agent session provenance — deeds vanish; the record endures.
+
+## 2026-08-03
+
+- MVP 스펙 v0.1 작성 (`spec/kleos-mvp-spec.html`). 트레일러-온리 단계 폐기,
+  cwd 비신뢰·canonical repo ID, 원본 불변 + 파생 사본 원칙, 3중 증거 커밋 조인,
+  M1~M4 마일스톤과 게이트 확정.
+
+## 2026-08-04 (오전)
+
+- 이름 확정: **Kleos** (κλέος — 기록되어 남는 명성). npm 맨이름 `kleos`는
+  typosquat 정책(kleur 유사)으로 차단 → `@team-poem/kleos` 스코프로 결정,
+  bin 명령은 `kleos` 유지. GitHub `team-poem/kleos` 개설, npm 2FA(패스키) 등록.
+- README 배너 3차 리디자인 끝에 "트로이 목마 청사진" 컨셉 확정 (선각 드로잉
+  애니메이션, Didot 워드마크, 영어 전용).
+
+## 2026-08-04 (오후) — 하네스 이식 + M1 인덱서
+
+### 목적
+
+`team-poem/vibe`의 spec 하네스 구조(CLAUDE.md 라우팅 + spec/prd.md +
+spec/code/* + spec/history.md)를 이식하고, 스펙 M1(소급 인덱서)을 구현해
+실데이터 게이트를 통과시킨다.
+
+### 결정 사항
+
+- **하네스**: vibe의 문서 라우팅·Spec Reference Disclosure·언어 규약·히스토리
+  규칙을 그대로 가져오되, 코드 규칙은 frontend/rust 대신 `spec/code/node/`
+  (style / errors / testing) 3편으로 재작성. 프로젝트 고유 규칙으로
+  "실제 트랜스크립트/manifest를 리포에 커밋 금지" 프라이버시 규칙 추가.
+- **스택**: Node >= 18, ESM, **zero runtime dependencies**. 인덱스는 스펙의
+  SQLite(index.db) 대신 우선 `index.json` — M1 규모(수십~수백 세션)에서 충분,
+  M2에서 필요 시 교체. 원본 transcript 복사는 M1에서 보류(아카이브 용량 판단
+  필요) — manifest만 생성, `source.path`로 원본 참조.
+- **manifest 스키마 v1**: 스펙 4-3 기반. `cwd`(최빈값)와
+  `repo.canonicalId`(git remote 정규화) 분리 기록.
+
+### 진행 단계
+
+1. `spec/` 하네스 문서 작성, MVP 스펙 HTML을 `spec/`으로 이동.
+2. `src/transcript.js` — tolerant JSONL 리더 (불량 라인 카운트, no-throw).
+3. `src/git.js` — remote URL 정규화(ssh/https/port) + cwd→canonical ID 캐시.
+4. `src/manifest.js` — 순수 추출기: 제목(aiTitle), E1 커밋(Bash `git commit`
+   tool_use ↔ tool_result의 `[branch sha]` 페어링), PR(pr-link 방어적 필드),
+   filesTouched(Edit/Write류, cwd 상대화), 사람 발화 판정, 토큰 합산.
+5. `src/indexer.js` — 스캔·manifest 저장·`index.json` 집계(커밋→세션 역맵),
+   mtime 기반 증분.
+6. `cli.js` — `init` / `index [--all]` / `show <session|sha>` / `help`.
+7. 테스트 5건 (`node:test`, 합성 픽스처만): 커밋 추출, git status 오탐 배제,
+   사람 발화 판정, 톨러런트 파싱, remote 정규화. 전부 통과.
+
+### 실측 결과 (게이트)
+
+- 이 맥 실데이터: **55개 트랜스크립트 → 55개 인덱싱, 0.3초, 에러 0,
+  불량 라인 0, 커밋 조인 19건.**
+- 역참조 검증: `kleos show 4db5188` → kleos 자신을 만든 세션을 정확히 반환
+  (셀프 도그푸딩 성공). SHA 7건을 로컬 리포에서 `git cat-file`로 실존
+  확인 — **확정 링크 오탐 0건. M1 게이트 통과.**
+- 실측에서 발견한 스펙과의 차이: `ai-title` 이벤트는 `title`이 아니라
+  `aiTitle` 필드 사용. `pr-link`는 이번 샘플 55개에 미출현(방어적 추출기만
+  구현해 둠). 이벤트 타입에 `last-prompt`, `mode`, `attachment`,
+  `queue-operation`, `agent-name`, `file-history-delta` 등 스펙 미기재 타입
+  다수 — tolerant reader로 통과 처리.
+
+### 알려진 이슈 (다음 루프 후보)
+
+1. **커밋의 리포 귀속이 세션 단위**: 세션의 최빈 cwd로 repo를 정하므로, 한
+   세션에서 여러 리포에 커밋하면(오늘 이 세션이 실례: dsu-fde 폴더에서
+   kleos 리포에 커밋) 커밋이 다른 리포로 귀속된다. → 커밋별로 해당 Bash
+   tool_use 이벤트의 cwd를 써서 per-commit repo를 기록해야 함.
+2. E2(시간창 교차) / E3(트레일러 훅) 미구현.
+3. `kleos watch`(상주 인덱싱), 원본 복사 정책, index.db 전환 검토.
+
+### 인터페이스 계약 (다음 단계로 이어짐)
+
+- `buildManifest(events, {sessionId, sourcePath, resolveRepo}) -> manifest`
+  (schemaVersion 1). 추출기는 순수 함수 — M2 뷰어는 manifest/index.json만
+  읽으면 된다.
+- `index.json`: `{ sessions: {id -> row}, commits: {sha -> [sessionId]}, generatedAt }`.

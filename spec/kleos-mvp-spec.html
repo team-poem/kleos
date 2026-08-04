@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KLEOS (κλέος) — 에이전트 세션 프로버넌스 MVP 스펙</title>
+<style>
+  :root {
+    --bg: #faf8f2;            /* 대리석 */
+    --bg2: #f3efe5;
+    --surface: #ffffff;
+    --ink: #232833;           /* 잉크 */
+    --ink-soft: #6b7180;
+    --border: #e3ddcd;
+    --aegean: #1d5f93;        /* 에게해 청 */
+    --aegean-bright: #2e7cb8;
+    --aegean-soft: #e2eef7;
+    --gold: #9a7b2d;          /* 금박 */
+    --gold-bright: #b8963c;
+    --gold-soft: #f5edd8;
+    --terra: #b0542f;         /* 테라코타 (경고) */
+    --terra-soft: #f7e5dc;
+    --good: #2e7d4f;
+    --good-soft: #e3f2e9;
+    --code-bg: #f4f1e8;
+    --mock-bg: #ece7d9;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    background-image: linear-gradient(180deg, #f6f2e7 0%, var(--bg) 360px);
+    background-repeat: no-repeat;
+    color: var(--ink);
+    font-family: "Apple SD Gothic Neo","Pretendard","Noto Sans KR",-apple-system,sans-serif;
+    line-height: 1.75; font-size: 15.5px;
+  }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 40px 24px 96px; }
+
+  /* ── 메안드로스(그리스 문양) 스트립 ── */
+  .meander { height: 14px; margin-bottom: 40px; opacity: .85; }
+  .meander svg { width: 100%; height: 14px; display: block; }
+
+  /* ── 헤더 ── */
+  header { text-align: center; margin-bottom: 44px; }
+  .sigil { width: 130px; height: 110px; margin: 0 auto 14px; }
+  .brand {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 46px; letter-spacing: 14px; font-weight: 700; color: var(--ink);
+    text-indent: 14px; /* letter-spacing 보정 */
+  }
+  .brand .kappa { color: var(--aegean); }
+  .brand-greek { font-family: Georgia, serif; font-size: 16px; color: var(--gold); letter-spacing: 6px; margin-top: 2px; }
+  .brand-sub { font-size: 12px; letter-spacing: 4px; color: var(--ink-soft); margin-top: 8px; }
+  .goldline {
+    height: 2px; max-width: 520px; margin: 20px auto;
+    background: linear-gradient(90deg, transparent, var(--gold-bright) 30%, var(--gold) 50%, var(--gold-bright) 70%, transparent);
+  }
+  .tagline { font-family: Georgia, serif; font-size: 18px; color: var(--ink); font-style: italic; }
+  .tagline b { color: var(--aegean); font-style: normal; }
+  .subtitle { color: var(--ink-soft); font-size: 14px; margin-top: 12px; max-width: 660px; margin-left: auto; margin-right: auto; }
+  .meta-row { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; margin-top: 18px; font-size: 12.5px; color: var(--ink-soft); }
+  .meta-row b { color: var(--ink); }
+
+  /* ── 공통 ── */
+  h2 { font-family: Georgia, serif; font-size: 22px; font-weight: 700; margin: 56px 0 14px; scroll-margin-top: 20px; letter-spacing: .5px; }
+  h2 .num { color: var(--gold); margin-right: 8px; font-style: italic; }
+  h2::after { content: ""; display: block; height: 1px; margin-top: 8px; background: linear-gradient(90deg, var(--gold-bright), transparent 70%); opacity: .6; }
+  h3 { font-size: 16.5px; font-weight: 700; margin: 26px 0 10px; color: var(--aegean); }
+  p { margin-bottom: 14px; }
+  ul, ol { padding-left: 22px; margin-bottom: 14px; }
+  li { margin: 5px 0; }
+  code { background: var(--code-bg); border: 1px solid var(--border); padding: 2px 6px; border-radius: 5px; font-family: "SF Mono",Menlo,monospace; font-size: .84em; color: var(--aegean); }
+  pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; overflow-x: auto; margin: 14px 0 20px; }
+  pre code { background: none; border: none; padding: 0; font-size: 12.5px; line-height: 1.6; color: #3a4150; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 22px; margin: 16px 0; box-shadow: 0 1px 4px rgba(35,40,51,.04); }
+  .callout { border-left: 3px solid var(--aegean); background: var(--surface); border-radius: 0 10px 10px 0; padding: 14px 18px; margin: 16px 0; }
+  .callout.gold { border-left-color: var(--gold); }
+  .callout.terra { border-left-color: var(--terra); }
+  .callout .t { font-weight: 700; margin-bottom: 4px; }
+  .callout p:last-child { margin-bottom: 0; }
+  .table-scroll { overflow-x: auto; margin: 16px 0 22px; border: 1px solid var(--border); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; min-width: 620px; background: var(--surface); font-size: 14px; }
+  th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  thead th { background: var(--code-bg); font-weight: 700; font-size: 12.5px; color: var(--ink-soft); letter-spacing: .5px; }
+  tbody tr:last-child td { border-bottom: none; }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 99px; font-size: 12px; font-weight: 700; }
+  .pill.blue { background: var(--aegean-soft); color: var(--aegean); }
+  .pill.gold { background: var(--gold-soft); color: var(--gold); }
+  .pill.green { background: var(--good-soft); color: var(--good); }
+  .pill.terra { background: var(--terra-soft); color: var(--terra); }
+  figure { margin: 22px 0; }
+  figure .diagram { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; overflow-x: auto; }
+  figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; text-align: center; font-style: italic; }
+  svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+  svg text { font-family: "Apple SD Gothic Neo","Noto Sans KR",sans-serif; }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 22px; }
+  nav.toc .tt { font-weight: 700; font-size: 12px; color: var(--ink-soft); margin-bottom: 8px; letter-spacing: 2px; }
+  nav.toc ol { margin-bottom: 0; }
+  nav.toc a { color: var(--ink); text-decoration: none; }
+  nav.toc a:hover { color: var(--aegean); }
+  blockquote.epic {
+    font-family: Georgia, serif; font-style: italic; font-size: 16px;
+    border-left: 3px solid var(--gold); padding: 10px 20px; margin: 18px 0; color: #4a4335;
+    background: var(--gold-soft); border-radius: 0 10px 10px 0;
+  }
+  blockquote.epic .src { display: block; font-size: 12px; color: var(--ink-soft); font-style: normal; margin-top: 6px; }
+
+  /* ── UI 목업 ── */
+  .mock-tabs { display: flex; gap: 8px; margin: 18px 0 0; }
+  .mock-tab { padding: 8px 18px; border: 1px solid var(--border); border-bottom: none; border-radius: 10px 10px 0 0; background: var(--code-bg); cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--ink-soft); }
+  .mock-tab.active { background: var(--surface); color: var(--aegean); border-color: var(--aegean); }
+  .mock-frame { border: 1px solid var(--border); border-radius: 0 12px 12px 12px; background: var(--mock-bg); padding: 14px; }
+  .mock-screen { display: none; }
+  .mock-screen.active { display: block; }
+  .browser { background: var(--surface); border-radius: 10px; overflow: hidden; border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(35,40,51,.10); }
+  .browser-bar { display: flex; align-items: center; gap: 8px; padding: 9px 14px; background: var(--code-bg); border-bottom: 1px solid var(--border); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--border); }
+  .urlbox { flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 3px 12px; font-size: 12px; color: var(--ink-soft); font-family: Menlo, monospace; }
+  .app-body { padding: 18px 20px; font-size: 13.5px; }
+  .app-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px; }
+  .app-h .title { font-weight: 800; font-size: 16px; }
+  .app-h .filters { display: flex; gap: 6px; }
+  .chip { border: 1px solid var(--border); border-radius: 99px; padding: 2px 12px; font-size: 12px; color: var(--ink-soft); background: var(--code-bg); }
+  .chip.on { background: var(--aegean-soft); color: var(--aegean); border-color: var(--aegean); font-weight: 700; }
+  .sess-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 0; }
+  .sess-table th { text-align: left; font-size: 11px; color: var(--ink-soft); font-weight: 700; padding: 6px 10px; border-bottom: 1px solid var(--border); background: none; letter-spacing: 1px; }
+  .sess-table td { padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  .sess-table tr:hover td { background: var(--bg2); }
+  .mono { font-family: Menlo, monospace; font-size: 12px; }
+  .soft { color: var(--ink-soft); }
+  .tl { position: relative; padding-left: 26px; }
+  .tl::before { content: ""; position: absolute; left: 8px; top: 6px; bottom: 6px; width: 2px; background: linear-gradient(180deg, var(--gold-bright), var(--border)); }
+  .ev { position: relative; margin-bottom: 12px; }
+  .ev::before { content: ""; position: absolute; left: -23px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--border); border: 2px solid var(--surface); }
+  .ev.human::before { background: var(--aegean); }
+  .ev.ai::before { background: var(--gold-bright); }
+  .ev.tool::before { background: var(--ink-soft); }
+  .ev.commit::before { background: var(--good); }
+  .ev .ev-head { font-size: 11.5px; color: var(--ink-soft); margin-bottom: 3px; }
+  .ev .ev-head b { color: var(--ink); font-size: 12px; }
+  .bubble { background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 9px 13px; font-size: 13px; }
+  .bubble.human { background: var(--aegean-soft); border-color: var(--aegean); }
+  .bubble.commitcard { background: var(--good-soft); border-color: var(--good); }
+  .difflike { font-family: Menlo, monospace; font-size: 11.5px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin-top: 6px; overflow-x: auto; }
+  .difflike .add { color: var(--good); }
+  .difflike .del { color: var(--terra); }
+  .side-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .meta-card { background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; }
+  .meta-card .k { font-size: 10.5px; color: var(--ink-soft); font-weight: 700; letter-spacing: 1px; }
+  .meta-card .v { font-size: 13.5px; font-weight: 700; margin-top: 2px; }
+  .prcard { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; margin-top: 8px; }
+  .prcard .badge { font-size: 11px; font-weight: 800; background: var(--good-soft); color: var(--good); border-radius: 6px; padding: 2px 8px; }
+  .laurel-badge { display: inline-flex; align-items: center; gap: 4px; }
+  footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--ink-soft); text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- 메안드로스 문양 -->
+<div class="meander">
+  <svg viewBox="0 0 880 14" preserveAspectRatio="none">
+    <defs>
+      <pattern id="mea" width="28" height="14" patternUnits="userSpaceOnUse">
+        <path d="M0,12 L0,2 L24,2 L24,8 L8,8 L8,5 L20,5" fill="none" stroke="#9a7b2d" stroke-width="1.6"/>
+      </pattern>
+    </defs>
+    <rect width="880" height="14" fill="url(#mea)"/>
+  </svg>
+</div>
+
+<header>
+  <!-- 월계관 + 리라 시길 -->
+  <svg class="sigil" viewBox="0 0 130 110">
+    <!-- 월계관 좌우 가지 -->
+    <g stroke="#9a7b2d" stroke-width="1.4" fill="#f5edd8">
+      <path d="M28,96 C14,78 10,54 20,32" fill="none"/>
+      <ellipse cx="17" cy="38" rx="3.2" ry="7.5" transform="rotate(-32 17 38)"/>
+      <ellipse cx="14.5" cy="52" rx="3.2" ry="7.5" transform="rotate(-14 14.5 52)"/>
+      <ellipse cx="15.5" cy="66" rx="3.2" ry="7.5" transform="rotate(4 15.5 66)"/>
+      <ellipse cx="19.5" cy="80" rx="3.2" ry="7.5" transform="rotate(22 19.5 80)"/>
+      <ellipse cx="26" cy="91" rx="3.2" ry="7.5" transform="rotate(42 26 91)"/>
+      <path d="M102,96 C116,78 120,54 110,32" fill="none"/>
+      <ellipse cx="113" cy="38" rx="3.2" ry="7.5" transform="rotate(32 113 38)"/>
+      <ellipse cx="115.5" cy="52" rx="3.2" ry="7.5" transform="rotate(14 115.5 52)"/>
+      <ellipse cx="114.5" cy="66" rx="3.2" ry="7.5" transform="rotate(-4 114.5 66)"/>
+      <ellipse cx="110.5" cy="80" rx="3.2" ry="7.5" transform="rotate(-22 110.5 80)"/>
+      <ellipse cx="104" cy="91" rx="3.2" ry="7.5" transform="rotate(-42 104 91)"/>
+    </g>
+    <!-- 리라 -->
+    <g stroke="#1d5f93" stroke-width="1.8" fill="none">
+      <path d="M47,74 C40,60 40,44 46,32 C48,28 44,24 42,22"/>
+      <path d="M83,74 C90,60 90,44 84,32 C82,28 86,24 88,22"/>
+      <path d="M47,74 L83,74"/>
+      <path d="M51,74 C51,80 55,84 65,84 C75,84 79,80 79,74"/>
+      <line x1="54" y1="36" x2="54" y2="74"/>
+      <line x1="61" y1="34" x2="61" y2="74"/>
+      <line x1="69" y1="34" x2="69" y2="74"/>
+      <line x1="76" y1="36" x2="76" y2="74"/>
+      <circle cx="42" cy="20" r="2.6" fill="#1d5f93"/>
+      <circle cx="88" cy="20" r="2.6" fill="#1d5f93"/>
+    </g>
+  </svg>
+  <div class="brand"><span class="kappa">K</span>LEOS</div>
+  <div class="brand-greek">κ λ έ ο ς</div>
+  <div class="brand-sub">AGENT SESSION PROVENANCE</div>
+  <div class="goldline"></div>
+  <p class="tagline">위업은 사라진다. <b>노래된 위업</b>만이 남는다.</p>
+  <p class="subtitle">에이전트의 세션은 위업을 남기지만, 기록되지 않으면 일어나지 않은 일이 된다. Kleos는 세션을 채록·공유하고, 커밋과 PR에서 그 코드를 만든 원본 대화로 점프하게 한다.</p>
+  <div class="meta-row">
+    <span>상태: <b>Draft v0.3</b></span><span>작성일: <b>2026-08-04</b></span><span>스코프: <b>MVP — 팀 공유 직행</b></span><span>패키지: <b>kleos</b> (npm·PyPI 미등록 확인, 선점 요망)</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <div class="tt">목차</div>
+  <ol>
+    <li><a href="#s0">브랜드 노트 — 왜 Kleos인가</a></li>
+    <li><a href="#s1">문제 정의와 목표</a></li>
+    <li><a href="#s2">사용자 시나리오</a></li>
+    <li><a href="#s3">시스템 아키텍처</a></li>
+    <li><a href="#s4">데이터 설계</a></li>
+    <li><a href="#s5">커밋↔세션 조인 로직 (계보 추적)</a></li>
+    <li><a href="#s6">컴포넌트 스펙 (CLI · Aoidos · Mouseion · Rhapsody)</a></li>
+    <li><a href="#s7">UI 프로토타입</a></li>
+    <li><a href="#s8">마일스톤과 검증 기준</a></li>
+    <li><a href="#s9">리스크와 대응</a></li>
+  </ol>
+</nav>
+
+<!-- ═══════════ 0 ═══════════ -->
+<h2 id="s0"><span class="num">0.</span>브랜드 노트 — 왜 Kleos인가</h2>
+<p><b>Kleos(κλέος)</b>는 호메로스 서사시의 중심 개념으로, 원뜻은 "들리는 것"이다. 행위 자체는 시간과 함께 사라지지만, 음유시인이 채록해 노래하는 한 그 위업은 영원히 남는다. 아킬레우스는 길고 조용한 삶 대신 짧지만 kleos가 남는 삶을 골랐고, 그리스인들에게 kleos 없는 위업은 일어나지 않은 것과 같았다.</p>
+<blockquote class="epic">
+  git은 <b>무엇이 바뀌었는지</b>를 남기고, kleos는 <b>그것이 어떻게 이야기됐는지</b>를 남긴다.
+  <span class="src">— 제품 포지셔닝 한 줄</span>
+</blockquote>
+<p>이 제품의 문제 정의가 정확히 그 구도다: 에이전트의 세션은 위업(코드)을 남기지만, 세션 자체는 기록되지 않으면 휘발되어 <b>일어나지 않은 일</b>이 된다. Kleos는 세션의 음유시인이다 — 위업을 듣고, 노래로 만들어, 후대가 다시 들을 수 있게 한다.</p>
+<div class="card">
+  <b>브랜드 실사 요약 (2026-08 검증)</b>
+  <ul style="margin-bottom:0">
+    <li><b>퍼블릭 도메인</b> — 그리스 고전 개념이므로 판권·상표 원천 리스크 없음. 문서·랜딩에 자유롭게 사용 가능</li>
+    <li><b>네임스페이스</b> — npm 미등록 ✓ · PyPI 미등록 ✓ · GitHub는 소형 리포 수 개 (최대 20★, 그중 16★ 하나가 에이전트 분야 — 조기 선점 권장)</li>
+    <li><b>유의</b> — Kleos Space(룩셈부르크 우주기업)가 존재했음. 업역이 달라 혼동 여지 낮으나 유료화 시 상표 검토 목록에 포함</li>
+    <li><b>용어계</b> — 채록자 <b>Aoidos</b>(음유시인) · 팀 서고 <b>Mouseion</b>(알렉산드리아 도서관의 원형) · 뷰어 <b>Rhapsody</b>(낭송) · 확정 링크 <b>Laurel</b>(월계관) · 리댁션 <b>Lethe 필터</b>(망각의 강 — 비밀은 흘려보낸다)</li>
+  </ul>
+</div>
+
+<!-- ═══════════ 1 ═══════════ -->
+<h2 id="s1"><span class="num">1.</span>문제 정의와 목표</h2>
+<p>AI 에이전트가 코드의 상당 부분을 작성하는 팀에서, 코드의 <strong>의도와 맥락은 커밋이 아니라 에이전트와의 세션 안에</strong> 남는다. 어떤 요구를 받았고, 무엇을 시도했다 버렸고, 왜 이 접근을 골랐는지. 그러나 이 기록은 각자의 로컬 디렉토리에서 사실상 휘발된다 — 검색되지 않고, 공유되지 않고, 커밋과 연결되지 않는다.</p>
+
+<div class="card">
+  <b>MVP 한 줄 정의</b> — 팀원 각자의 에이전트 세션이 자동으로 채록되어 팀 Mouseion에 쌓이고, <strong>커밋/PR에서 클릭 한 번으로 그 코드를 만든 원본 대화(Rhapsody)를 열람</strong>할 수 있다.
+</div>
+
+<h3>목표 (In Scope)</h3>
+<ul>
+  <li>Claude Code 트랜스크립트(JSONL) 자동 수집 및 로컬 아카이브</li>
+  <li>세션 → 리포/브랜치/커밋/PR 매핑 (manifest 채록)</li>
+  <li>시크릿 리댁션(Lethe 필터) 후 팀 Mouseion 동기화</li>
+  <li>웹 뷰어 Rhapsody: 세션 목록 · 타임라인 열람 · 커밋/PR 역참조</li>
+</ul>
+
+<h3>비목표 (Out of Scope)</h3>
+<ul>
+  <li>하네스 설정 형상관리 (락파일·드리프트) — 후속 제품</li>
+  <li>조직 전체 에이전트 레지스트리 / 비개발자 에이전트 — 후속 확장</li>
+  <li>세션 분석·평가 (품질 점수, 비용 최적화 제안 등)</li>
+  <li>GitHub 대체 — 본 제품은 git 옆에 얹히는 레이어다</li>
+</ul>
+
+<div class="callout">
+  <div class="t">설계 결정 기록</div>
+  <p>① 트레일러-온리 1단계는 폐기 — 커밋 트레일러는 독립 단계가 아니라 조인 보강재다.<br>
+  ② <code>cwd</code>는 머신 종속 경로이므로 조인 키로 쓰지 않는다. 리포 정체성은 remote 기반 canonical ID로 정규화한다.<br>
+  ③ 원본 트랜스크립트는 불변으로 보존하고, 모든 해석(manifest)과 가공(리댁션)은 파생 사본에만 적용한다.</p>
+</div>
+
+<!-- ═══════════ 2 ═══════════ -->
+<h2 id="s2"><span class="num">2.</span>사용자 시나리오</h2>
+<div class="table-scroll"><table>
+  <thead><tr><th style="width:130px">시나리오</th><th>흐름</th><th style="width:180px">MVP 검증 포인트</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><b>S1. 서사시 고고학</b><br><span class="soft" style="font-size:12.5px">6주 뒤의 나 / 동료</span></td>
+      <td>이상한 코드 발견 → <code>git blame</code>으로 커밋 확인 → PR의 세션 링크 클릭 → 당시 대화에서 "아, 외부 API 제약 때문에 이렇게 한 거구나" 확인</td>
+      <td>링크가 실제로 클릭되는가</td>
+    </tr>
+    <tr>
+      <td><b>S2. 리뷰 보강</b><br><span class="soft" style="font-size:12.5px">PR 리뷰어</span></td>
+      <td>diff만으로 판단이 어려운 PR → 세션 타임라인에서 에이전트가 시도했다 버린 접근들을 확인 → "이 대안은 검토했나?"라는 질문이 사라짐</td>
+      <td>리뷰 커멘트에 세션 인용이 등장하는가</td>
+    </tr>
+    <tr>
+      <td><b>S3. 노래의 전파</b><br><span class="soft" style="font-size:12.5px">팀원</span></td>
+      <td>동료의 세션을 보고 "이렇게 시키는구나"를 학습 → 프롬프트/스킬 활용 패턴이 팀의 기본기로 전파</td>
+      <td>"나도 어떻게 설정해?"라는 질문이 나오는가</td>
+    </tr>
+  </tbody>
+</table></div>
+
+<!-- ═══════════ 3 ═══════════ -->
+<h2 id="s3"><span class="num">3.</span>시스템 아키텍처</h2>
+<figure>
+  <div class="diagram">
+    <svg viewBox="0 0 860 380" width="860" height="380">
+      <defs>
+        <marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#6b7180"/></marker>
+      </defs>
+      <rect x="10" y="14" width="400" height="350" rx="14" fill="none" stroke="#e3ddcd" stroke-dasharray="6 5" stroke-width="1.5"/>
+      <text x="30" y="40" font-size="12" font-weight="700" fill="#6b7180" letter-spacing="1">개발자 로컬</text>
+      <rect x="450" y="14" width="400" height="350" rx="14" fill="none" stroke="#e3ddcd" stroke-dasharray="6 5" stroke-width="1.5"/>
+      <text x="470" y="40" font-size="12" font-weight="700" fill="#6b7180" letter-spacing="1">팀 공유</text>
+
+      <rect x="40" y="60" width="160" height="56" rx="10" fill="#f4f1e8" stroke="#e3ddcd"/>
+      <text x="120" y="84" font-size="13" font-weight="700" text-anchor="middle" fill="#232833">Claude Code</text>
+      <text x="120" y="102" font-size="11" text-anchor="middle" fill="#6b7180">~/.claude/projects/*.jsonl</text>
+
+      <rect x="240" y="60" width="150" height="56" rx="10" fill="#e2eef7" stroke="#1d5f93" stroke-width="2"/>
+      <text x="315" y="84" font-size="13" font-weight="700" text-anchor="middle" fill="#232833">Aoidos (채록자)</text>
+      <text x="315" y="102" font-size="11" text-anchor="middle" fill="#6b7180">워처 + 인덱서</text>
+      <line x1="200" y1="88" x2="232" y2="88" stroke="#6b7180" stroke-width="2" marker-end="url(#ar)"/>
+
+      <rect x="40" y="160" width="350" height="88" rx="10" fill="#ffffff" stroke="#e3ddcd" stroke-width="1.5"/>
+      <text x="215" y="184" font-size="13" font-weight="700" text-anchor="middle" fill="#232833">로컬 아카이브 (원전)</text>
+      <text x="215" y="205" font-size="11.5" text-anchor="middle" fill="#6b7180">transcript.jsonl (원본·불변) · manifest.json (채록)</text>
+      <text x="215" y="223" font-size="11.5" text-anchor="middle" fill="#6b7180">redacted.jsonl (공유용) · index.db</text>
+      <line x1="315" y1="116" x2="315" y2="152" stroke="#6b7180" stroke-width="2" marker-end="url(#ar)"/>
+
+      <rect x="40" y="286" width="160" height="52" rx="10" fill="#f5edd8" stroke="#9a7b2d" stroke-width="2"/>
+      <text x="120" y="308" font-size="12.5" font-weight="700" text-anchor="middle" fill="#232833">Lethe 필터</text>
+      <text x="120" y="325" font-size="11" text-anchor="middle" fill="#6b7180">시크릿·경로·PII 망각 처리</text>
+      <rect x="240" y="286" width="150" height="52" rx="10" fill="#e2eef7" stroke="#1d5f93" stroke-width="2"/>
+      <text x="315" y="308" font-size="12.5" font-weight="700" text-anchor="middle" fill="#232833">싱크 Sync</text>
+      <text x="315" y="325" font-size="11" text-anchor="middle" fill="#6b7180">redacted만 업로드</text>
+      <line x1="120" y1="248" x2="120" y2="278" stroke="#6b7180" stroke-width="2" marker-end="url(#ar)"/>
+      <line x1="200" y1="312" x2="232" y2="312" stroke="#6b7180" stroke-width="2" marker-end="url(#ar)"/>
+
+      <rect x="490" y="60" width="320" height="70" rx="10" fill="#ffffff" stroke="#e3ddcd" stroke-width="1.5"/>
+      <text x="650" y="86" font-size="13" font-weight="700" text-anchor="middle" fill="#232833">Mouseion (팀 서고)</text>
+      <text x="650" y="106" font-size="11.5" text-anchor="middle" fill="#6b7180">셀프호스팅: S3 호환 / git 리포 — 벤더 중립</text>
+      <line x1="390" y1="300" x2="470" y2="300" stroke="#6b7180" stroke-width="2"/>
+      <line x1="470" y1="300" x2="470" y2="100" stroke="#6b7180" stroke-width="2"/>
+      <line x1="470" y1="100" x2="482" y2="98" stroke="#6b7180" stroke-width="2" marker-end="url(#ar)"/>
+
+      <rect x="490" y="170" width="320" height="70" rx="10" fill="#e3f2e9" stroke="#2e7d4f" stroke-width="2"/>
+      <text x="650" y="196" font-size="13" font-weight="700" text-anchor="middle" fill="#232833">Rhapsody (낭송 — 웹 뷰어)</text>
+      <text x="650" y="216" font-size="11.5" text-anchor="middle" fill="#6b7180">세션 목록 · 타임라인 · 커밋/PR 역참조</text>
+      <line x1="650" y1="130" x2="650" y2="162" stroke="#6b7180" stroke-width="2" marker-end="url(#ar)"/>
+
+      <rect x="490" y="286" width="320" height="52" rx="10" fill="#f4f1e8" stroke="#e3ddcd"/>
+      <text x="650" y="308" font-size="12.5" font-weight="700" text-anchor="middle" fill="#232833">GitHub PR</text>
+      <text x="650" y="325" font-size="11" text-anchor="middle" fill="#6b7180">커밋 트레일러·PR 커멘트의 세션 링크 → Rhapsody로 점프</text>
+      <line x1="650" y1="278" x2="650" y2="248" stroke="#6b7180" stroke-width="2" marker-end="url(#ar)"/>
+    </svg>
+  </div>
+  <figcaption>원전은 로컬을 떠나지 않는다. 팀으로 나가는 것은 Lethe 필터를 통과한 파생 사본뿐이다.</figcaption>
+</figure>
+
+<!-- ═══════════ 4 ═══════════ -->
+<h2 id="s4"><span class="num">4.</span>데이터 설계</h2>
+
+<h3>4-1. 입력: Claude Code 트랜스크립트 (실측 기준)</h3>
+<p>위치는 <code>~/.claude/projects/&lt;escaped-cwd&gt;/&lt;sessionId&gt;.jsonl</code>. 한 줄 = 이벤트 하나이며, 실측 결과 주요 타입은 다음과 같다.</p>
+<div class="table-scroll"><table>
+  <thead><tr><th style="width:190px">이벤트 타입</th><th>내용</th><th style="width:220px">활용</th></tr></thead>
+  <tbody>
+    <tr><td><code>user</code></td><td>사람 프롬프트 <b>또는</b> 툴 결과 반환. <code>message.content</code>가 문자열이면 사람, <code>tool_result</code> 배열이면 툴 결과</td><td>타임라인의 발화/툴결과 구분</td></tr>
+    <tr><td><code>assistant</code></td><td>모델 응답. <code>text</code> 또는 <code>tool_use</code>(name+input). <code>model</code>, <code>usage</code>(토큰) 포함</td><td>타임라인, 비용 집계</td></tr>
+    <tr><td><code>pr-link</code></td><td>PR 번호·URL·리포가 하네스에 의해 자동 기록됨</td><td><b>PR 조인의 1차 증거</b></td></tr>
+    <tr><td><code>ai-title</code></td><td>세션 제목 (자동 생성)</td><td>목록 표시</td></tr>
+    <tr><td><code>file-history-snapshot</code></td><td>파일 수정 전 백업 기록</td><td>변경 파일 추출 보강</td></tr>
+    <tr><td><code>system</code> / 기타</td><td>permission-mode, queue-operation 등 하네스 상태</td><td>보존만 (방어적 통과)</td></tr>
+  </tbody>
+</table></div>
+<p>공통 필드: <code>uuid</code>/<code>parentUuid</code>(대화 체인), <code>sessionId</code>, <code>timestamp</code>, <code>cwd</code>, <code>gitBranch</code>, <code>version</code>(하네스 버전 = 스키마 버전), <code>isSidechain</code>(true = 서브에이전트 대화), <code>userType</code>.</p>
+
+<div class="callout gold">
+  <div class="t">파서 원칙: 방어적 통과 (tolerant reader)</div>
+  <p>이 포맷은 문서화된 공개 스키마가 아니다. 모르는 이벤트 타입·필드는 버리지 말고 그대로 보존·통과시킨다. 해석 실패는 원본이 아니라 manifest 재생성으로 복구한다 — 원전이 남아 있는 한 노래는 다시 채록할 수 있다.</p>
+</div>
+
+<h3>4-2. 아카이브 레이아웃</h3>
+<pre><code>archive/
+  sessions/&lt;sessionId&gt;/
+    transcript.jsonl    # 원본 그대로 복사. 불변. 로컬에만 존재 (원전)
+    manifest.json       # 채록된 메타데이터 (조인·검색용, 재생성 가능)
+    redacted.jsonl      # 공유용 사본. Lethe 필터 통과본. Mouseion으로 가는 유일한 대화 데이터
+  index.db              # manifest 집계 (SQLite). 재생성 가능</code></pre>
+
+<h3>4-3. manifest.json 스키마</h3>
+<pre><code>{
+  "schemaVersion": 1,
+  "sessionId": "b36b6497-50fa-49fb-b712-a1aabd46b2c7",
+  "title": "cairn 릴레이 힐 버그 수정",            // ai-title 이벤트
+  "repo": {
+    "canonicalId": "github.com/team-poem/cairn", // ★ 조인 1차 키 (4-4 규칙)
+    "subpath": null                              // 모노리포일 때 서브 경로
+  },
+  "branches": ["develop"],
+  "timeRange": ["2026-07-06T04:21:18Z", "2026-07-06T08:31:02Z"],
+  "models": ["claude-fable-5"],
+  "usage": { "inputTokens": 812430, "outputTokens": 96210 },
+  "commits": [                                   // 5장 계보 추적의 산출물
+    { "sha": "a1b2c3d", "evidence": ["bash-output", "trailer"] }
+  ],
+  "prs": [ { "number": 109, "url": "https://github.com/team-poem/cairn/pull/109" } ],
+  "filesTouched": ["src/core/loop.ts", "spec/core/surgical-heal.md"],  // 리포 상대경로로 정규화
+  "counts": { "humanPrompts": 14, "toolCalls": 213, "subagentEvents": 0 },
+  "harnessVersions": ["2.1.198"],
+  "redaction": { "applied": true, "rulesVersion": 3, "hits": 2 }
+}</code></pre>
+
+<h3>4-4. 정규화 규칙</h3>
+<div class="table-scroll"><table>
+  <thead><tr><th style="width:170px">원본 값</th><th>문제</th><th>정규화</th></tr></thead>
+  <tbody>
+    <tr><td><code>cwd</code><br><span class="mono soft">/Users/solp/cairn</span></td><td>머신 종속 · 계정명 노출</td><td>수집 시 <code>git remote get-url origin</code> 해석 → <b>canonical ID</b> (<code>github.com/org/repo</code>). SSH/HTTPS 표기 통일. remote 없으면 루트 커밋 해시를 리포 지문으로. 공유본에서 cwd는 마스킹</td></tr>
+    <tr><td>파일 절대경로<br><span class="mono soft">/Users/solp/cairn/src/a.ts</span></td><td>머신 종속</td><td>리포 루트 기준 상대경로 <code>src/a.ts</code>로 변환하여 manifest에 기록</td></tr>
+    <tr><td><code>role: "user"</code></td><td>사람 발화가 아닐 수 있음 (툴 결과도 user 롤)</td><td>사람 판정 = content가 문자열 AND <code>userType: "external"</code> AND <code>isSidechain != true</code>. Rhapsody 필터의 기준</td></tr>
+    <tr><td>worktree 다중 cwd</td><td>같은 리포가 여러 경로로 등장</td><td>canonical ID가 같으므로 자동으로 한 리포로 수렴 (추가 처리 불요)</td></tr>
+  </tbody>
+</table></div>
+
+<h3>4-5. Lethe 필터 (redacted.jsonl 생성 시)</h3>
+<ul>
+  <li><b>패턴 기반</b>: API 키/토큰 형태(<code>sk-…</code>, <code>ghp_…</code>, AWS 키, JWT 등), 비밀번호 대입 구문 → <code>[REDACTED:type]</code>으로 치환</li>
+  <li><b>소스 기반</b>: <code>.env*</code>, <code>*credentials*</code>, <code>*.pem</code> 등 민감 파일에 대한 Read/Write 툴 결과는 내용 전체 마스킹</li>
+  <li><b>경로/PII</b>: 홈 디렉토리 프리픽스(계정명) 마스킹</li>
+  <li>필터 룰은 버전 관리하고 manifest에 적용 버전 기록. <b>필터 미통과 세션은 싱크가 업로드를 거부한다</b> (fail-closed) — 비밀은 Mouseion에 도착하기 전에 레테 강을 건넌다</li>
+</ul>
+
+<!-- ═══════════ 5 ═══════════ -->
+<h2 id="s5"><span class="num">5.</span>커밋↔세션 조인 로직 (계보 추적)</h2>
+<p>단일 증거에 의존하지 않는 <b>3중 증거 병합</b>. 어느 하나가 없어도 링크가 성립한다.</p>
+<div class="table-scroll"><table>
+  <thead><tr><th style="width:150px">증거</th><th>수집 방법</th><th style="width:110px">신뢰도</th><th style="width:130px">소급 적용</th></tr></thead>
+  <tbody>
+    <tr><td><b>E1. Bash 출력 파싱</b></td><td>트랜스크립트의 <code>git commit</code> 계열 tool_use와 그 tool_result에서 커밋 SHA 추출</td><td><span class="pill green">높음</span></td><td><span class="pill green">가능</span> (기존 세션 전체)</td></tr>
+    <tr><td><b>E2. 컨텍스트 교차</b></td><td>canonical repo + <code>gitBranch</code> + 세션 시간창 ∩ <code>git log</code> 커밋 시각. 커미터가 본인인 커밋만</td><td><span class="pill gold">중간</span> (보조)</td><td><span class="pill green">가능</span></td></tr>
+    <tr><td><b>E3. 커밋 트레일러</b></td><td>훅이 커밋 생성 시 <code>Agent-Session: &lt;id&gt;</code> 트레일러 삽입 (<code>git interpret-trailers</code> 규격)</td><td><span class="pill green">높음</span></td><td><span class="pill terra">불가</span> (신규만)</td></tr>
+  </tbody>
+</table></div>
+<p>병합 규칙: E1 또는 E3가 있으면 <b>확정 링크 — Laurel(월계관) 부여</b>, E2 단독이면 <b>추정 링크</b>로 표기(Rhapsody에서 구분 표시). PR 조인은 하네스가 이미 기록하는 <code>pr-link</code> 이벤트를 1차 증거로 사용한다.</p>
+
+<!-- ═══════════ 6 ═══════════ -->
+<h2 id="s6"><span class="num">6.</span>컴포넌트 스펙</h2>
+
+<h3>6-1. CLI — <code>kleos</code></h3>
+<div class="table-scroll"><table>
+  <thead><tr><th style="width:290px">커맨드</th><th>동작</th></tr></thead>
+  <tbody>
+    <tr><td><code>kleos init</code></td><td>아카이브 디렉토리 생성, git 훅(트레일러) 설치, Mouseion 주소 설정</td></tr>
+    <tr><td><code>kleos index [--all]</code></td><td>트랜스크립트 스캔 → manifest 채록/갱신. <code>--all</code>은 기존 세션 전체 소급 인덱싱</td></tr>
+    <tr><td><code>kleos watch</code></td><td>상주 모드: 파일 워처로 신규/변경 세션 자동 채록 + Lethe 필터 + 싱크</td></tr>
+    <tr><td><code>kleos show &lt;commit|pr|session&gt;</code></td><td>커밋 SHA·PR 번호·세션 ID 무엇을 받아도 연결된 세션 열람 (터미널 요약 + Rhapsody URL)</td></tr>
+    <tr><td><code>kleos sync [--dry-run]</code></td><td>redacted + manifest를 Mouseion으로 업로드. 필터 미통과 시 거부</td></tr>
+    <tr><td><code>kleos redact --audit</code></td><td>Lethe 필터 결과 검사 리포트 (마스킹 히트 목록, 의심 패턴 잔존 여부)</td></tr>
+  </tbody>
+</table></div>
+
+<h3>6-2. Aoidos (채록자 — Collector)</h3>
+<ul>
+  <li>입력 포트: <code>TranscriptSource</code> 인터페이스 — Claude Code 구현이 1호. Codex 등은 동일 포트의 다른 구현으로 추가 (cairn과 같은 포트 기반 아키텍처)</li>
+  <li>증분 인덱싱: 파일 mtime + 라인 오프셋 기록으로 재파싱 최소화. 진행 중 세션도 부분 채록</li>
+  <li>산출물: manifest.json + index.db 갱신</li>
+</ul>
+
+<h3>6-3. 싱크 (Sync) → Mouseion (팀 서고)</h3>
+<ul>
+  <li>백엔드 포트: <code>StoreBackend</code> — MVP는 S3 호환 오브젝트 스토리지 1종 (셀프호스팅 전제). git 리포 백엔드는 차선책으로 검토</li>
+  <li>업로드 대상: <code>redacted.jsonl</code> + <code>manifest.json</code>만. 원전은 절대 업로드하지 않음</li>
+  <li>충돌 없음: 세션은 작성자 단독 소유이므로 append-only, 머지 개념 불요</li>
+</ul>
+
+<h3>6-4. Rhapsody (낭송 — 웹 뷰어)</h3>
+<ul>
+  <li>형태: 단일 바이너리 웹서버 (팀 내부망/사내 배포). Mouseion을 읽어 렌더</li>
+  <li>화면: ① 세션 목록(리포·기간·작성자 필터) ② 세션 타임라인 ③ 커밋/PR 역참조 페이지 (<code>/c/&lt;sha&gt;</code>, <code>/pr/&lt;repo&gt;/&lt;n&gt;</code> — PR 커멘트에 박는 딥링크)</li>
+  <li>타임라인 필터: 사람 발화만 / 툴 호출 포함 / 서브에이전트 포함 (4-4의 사람 판정 로직 사용)</li>
+</ul>
+
+<!-- ═══════════ 7 ═══════════ -->
+<h2 id="s7"><span class="num">7.</span>UI 프로토타입</h2>
+<p>Rhapsody의 세 핵심 화면. 탭을 눌러 전환해볼 수 있다 (샘플 데이터는 실제 트랜스크립트 실측 구조 기준).</p>
+
+<div class="mock-tabs">
+  <div class="mock-tab active" onclick="showScreen(0,this)">① 세션 목록</div>
+  <div class="mock-tab" onclick="showScreen(1,this)">② Rhapsody 타임라인</div>
+  <div class="mock-tab" onclick="showScreen(2,this)">③ 커밋 역참조</div>
+</div>
+<div class="mock-frame">
+
+  <!-- 화면 1 -->
+  <div class="mock-screen active">
+    <div class="browser">
+      <div class="browser-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><div class="urlbox">kleos.internal/sessions?repo=team-poem/cairn</div></div>
+      <div class="app-body">
+        <div class="app-h">
+          <div class="title">Mouseion — 세션 서고</div>
+          <div class="filters">
+            <span class="chip on">cairn</span><span class="chip">admin-frontend</span><span class="chip">전체 리포</span><span class="chip">최근 30일</span>
+          </div>
+        </div>
+        <table class="sess-table">
+          <thead><tr><th>세션</th><th>작성자</th><th>브랜치</th><th>커밋</th><th>PR</th><th>기간</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><b>릴레이 힐 판정 버그 수정</b><br><span class="mono soft">b36b6497 · claude-fable-5</span></td>
+              <td>solp</td><td class="mono">develop</td>
+              <td><span class="pill green">🏆 3</span></td>
+              <td><span class="pill blue">#109</span></td>
+              <td class="soft">7/6 13:21–17:31</td>
+            </tr>
+            <tr>
+              <td><b>surgical-heal 스펙 문서 보강</b><br><span class="mono soft">e138c4fc · claude-fable-5</span></td>
+              <td>solp</td><td class="mono">develop</td>
+              <td><span class="pill green">🏆 1</span></td>
+              <td class="soft">—</td>
+              <td class="soft">7/13 18:02–18:55</td>
+            </tr>
+            <tr>
+              <td><b>checkout 플로우 E2E discover 튜닝</b><br><span class="mono soft">a71fbab7 · claude-opus-5</span></td>
+              <td>kangmin</td><td class="mono">feat/bench-v3</td>
+              <td><span class="pill green">🏆 2</span></td>
+              <td><span class="pill blue">#112</span></td>
+              <td class="soft">7/27 13:12–13:50</td>
+            </tr>
+            <tr>
+              <td><b>Judgment 3계층 리팩토링 (추정 링크 포함)</b><br><span class="mono soft">f2ebc0f9 · claude-fable-5</span></td>
+              <td>kangmin</td><td class="mono">develop</td>
+              <td><span class="pill gold">1?</span></td>
+              <td class="soft">—</td>
+              <td class="soft">7/27 14:01–14:14</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="margin-top:12px" class="soft">커밋 배지: <span class="pill green">🏆 Laurel(확정)</span> = E1/E3 증거, <span class="pill gold">?</span> = E2 추정 링크</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 화면 2 -->
+  <div class="mock-screen">
+    <div class="browser">
+      <div class="browser-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><div class="urlbox">kleos.internal/s/b36b6497</div></div>
+      <div class="app-body">
+        <div class="app-h">
+          <div class="title">Rhapsody — 릴레이 힐 판정 버그 수정</div>
+          <div class="filters"><span class="chip on">사람 발화</span><span class="chip on">툴 호출</span><span class="chip">서브에이전트</span></div>
+        </div>
+        <div class="side-meta">
+          <div class="meta-card"><div class="k">리포</div><div class="v mono" style="font-size:12px">team-poem/cairn</div></div>
+          <div class="meta-card"><div class="k">브랜치</div><div class="v mono" style="font-size:12px">develop</div></div>
+          <div class="meta-card"><div class="k">토큰</div><div class="v">812k in / 96k out</div></div>
+          <div class="meta-card"><div class="k">커밋 · PR</div><div class="v">🏆 3개 · #109</div></div>
+        </div>
+        <div class="tl">
+          <div class="ev human">
+            <div class="ev-head"><b>solp</b> · 13:21</div>
+            <div class="bubble human">replay 중에 heal이 안 걸리고 그냥 실패로 떨어지는 케이스가 있어. bench 4번 시나리오 재현해보고 원인 찾아줘</div>
+          </div>
+          <div class="ev tool">
+            <div class="ev-head"><b>Bash</b> · 13:22 · tool_use</div>
+            <div class="bubble mono" style="font-size:12px">npx cairn replay bench/checkout.skill.json --verbose</div>
+          </div>
+          <div class="ev ai">
+            <div class="ev-head"><b>claude-fable-5</b> · 13:24</div>
+            <div class="bubble">재현했습니다. 4단계에서 발산 감지가 되는데 heal 분기로 안 갑니다. <b>judgment 레이어가 DOM 증거를 2계층까지만 보고 확정 실패로 판정</b>하는 게 원인으로 보입니다. targeting 폴백을 먼저 시도하도록 순서를 바꿔볼게요.</div>
+          </div>
+          <div class="ev tool">
+            <div class="ev-head"><b>Edit</b> · 13:31 · <span class="mono">src/core/judgment.ts</span></div>
+            <div class="difflike"><span class="del">- if (evidence.tier2.failed) return verdict("diverged")</span><br><span class="add">+ if (evidence.tier2.failed && !targeting.hasFallback())</span><br><span class="add">+   return verdict("diverged")</span></div>
+          </div>
+          <div class="ev commit">
+            <div class="ev-head"><b>커밋 🏆</b> · 14:02 · 증거: bash-output + trailer</div>
+            <div class="bubble commitcard"><span class="mono">a1b2c3d</span> fix: try targeting fallback before divergence verdict</div>
+          </div>
+          <div class="ev commit">
+            <div class="ev-head"><b>PR</b> · 17:22 · pr-link 이벤트</div>
+            <div class="prcard"><span class="badge">PR #109</span><span>fix: surgical heal fallback ordering</span><span class="soft mono" style="margin-left:auto">team-poem/cairn</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 화면 3 -->
+  <div class="mock-screen">
+    <div class="browser">
+      <div class="browser-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><div class="urlbox">kleos.internal/c/a1b2c3d</div></div>
+      <div class="app-body">
+        <div class="app-h"><div class="title mono" style="font-size:14px">커밋 a1b2c3d</div></div>
+        <div class="bubble commitcard" style="margin-bottom:14px"><b>fix: try targeting fallback before divergence verdict</b><br><span class="soft" style="font-size:12px">solp · 2026-07-06 14:02 · develop · team-poem/cairn</span></div>
+        <p style="font-size:13px; margin-bottom:8px"><b>이 커밋을 만든 세션</b></p>
+        <table class="sess-table">
+          <tbody>
+            <tr>
+              <td><b>릴레이 힐 판정 버그 수정</b><br><span class="soft" style="font-size:12px">사람 프롬프트 14 · 툴 호출 213 · 13:21–17:31</span></td>
+              <td style="width:120px"><span class="pill green">🏆 Laurel (확정)</span><br><span class="soft" style="font-size:11px">bash-output, trailer</span></td>
+              <td style="width:130px"><span class="chip on" style="cursor:pointer">Rhapsody 열기 →</span></td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size:13px; margin:16px 0 8px"><b>세션 요점</b> <span class="soft">(원문 발췌, 생성 아님)</span></p>
+        <div class="bubble" style="font-size:12.5px">"judgment 레이어가 DOM 증거를 2계층까지만 보고 확정 실패로 판정하는 게 원인" — 폴백 순서 변경으로 해결. 대안으로 검토했다 버린 것: tier3 증거 수집 확대 (비용 문제로 기각, 13:28 발화 참조)</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+<figcaption style="font-size:12.5px; color:var(--ink-soft); margin-top:8px; text-align:center; font-style:italic">PR 커멘트/커밋 트레일러의 딥링크가 ③으로 연결되고, ③에서 ②로 진입하는 것이 핵심 동선 (S1 시나리오)</figcaption>
+
+<!-- ═══════════ 8 ═══════════ -->
+<h2 id="s8"><span class="num">8.</span>마일스톤과 검증 기준</h2>
+<div class="table-scroll"><table>
+  <thead><tr><th style="width:110px">마일스톤</th><th>산출물</th><th style="width:250px">통과 기준 (다음 단계 진행 조건)</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><b>M1</b><br><span class="soft">Aoidos</span></td>
+      <td><code>kleos index --all</code> — 기존 트랜스크립트 전체 소급 채록. manifest + index.db</td>
+      <td>본인 로컬의 전 세션에서 커밋 조인 정확도 눈검사 — Laurel(확정) 오탐 0건</td>
+    </tr>
+    <tr>
+      <td><b>M2</b><br><span class="soft">로컬 Rhapsody</span></td>
+      <td><code>kleos show</code> + 로컬 뷰어 (화면 ①②③)</td>
+      <td>2주 도그푸딩 중 "실제로 과거 세션을 열어본" 횟수 ≥ 주 1회</td>
+    </tr>
+    <tr>
+      <td><b>M3</b><br><span class="soft">Lethe+싱크</span></td>
+      <td>Lethe 필터 + <code>kleos sync</code> + Mouseion</td>
+      <td><code>kleos redact --audit</code>에서 시크릿 잔존 0건 (알려진 패턴 기준)</td>
+    </tr>
+    <tr>
+      <td><b>M4</b><br><span class="soft">팀 파일럿</span></td>
+      <td>팀원 2~3명 온보딩, PR 커멘트에 딥링크 수동/스크립트 부착</td>
+      <td>본인 외 팀원이 남의 세션 링크를 클릭 · "나도 설정해달라"는 요청 발생</td>
+    </tr>
+  </tbody>
+</table></div>
+<p>M4 통과 시 후속 논의 (GitHub App 자동 커멘트, agent-blame 통계, 설정 형상관리로 확장). M2에서 본인조차 안 열어보면 가설 기각 — 여기서 접는 것이 이 순서의 목적이다.</p>
+
+<!-- ═══════════ 9 ═══════════ -->
+<h2 id="s9"><span class="num">9.</span>리스크와 대응</h2>
+<div class="table-scroll"><table>
+  <thead><tr><th style="width:230px">리스크</th><th style="width:90px">수준</th><th>대응</th></tr></thead>
+  <tbody>
+    <tr><td>트랜스크립트 포맷 변경 (비공개 내부 포맷)</td><td><span class="pill gold">중</span></td><td>원본 불변 보존 + 방어적 파서 + manifest 재생성 구조. 이벤트별 <code>version</code> 필드로 스키마 분기</td></tr>
+    <tr><td>시크릿 유출 (팀 공유 시)</td><td><span class="pill terra">고</span></td><td>fail-closed 싱크(Lethe 미통과 업로드 거부) + 감사 커맨드 + 셀프호스팅 전제. 원전은 로컬 이탈 금지</td></tr>
+    <tr><td>하네스 벤더의 기능 흡수 (팀 세션 공유 내장)</td><td><span class="pill gold">중</span></td><td>포트 기반 크로스 하네스 설계 — 벤더는 경쟁사 세션을 다루지 않는 구조적 빈자리 유지</td></tr>
+    <tr><td>아무도 과거 세션을 안 봄 (수요 가설 오류)</td><td><span class="pill terra">고</span></td><td>M2 도그푸딩 게이트에서 조기 기각. 손실은 M1+M2 구현 비용으로 한정</td></tr>
+    <tr><td>이름 관련: GitHub 동명 소형 리포(에이전트 분야 16★) · 舊 Kleos Space 상표</td><td><span class="pill green">저</span></td><td>npm/PyPI 즉시 선점 · "session provenance" 키워드로 검색 차별화 · 유료화 시 상표 검토. 퍼블릭 도메인 개념이라 판권 리스크는 없음</td></tr>
+    <tr><td>E2 추정 링크 오탐</td><td><span class="pill green">저</span></td><td>Laurel(확정)/추정을 UI에서 구분 표기, 추정은 페어링 근거 노출</td></tr>
+  </tbody>
+</table></div>
+
+<footer>
+  KLEOS (κλέος) MVP 스펙 v0.3 (Draft) · 데이터 구조는 Claude Code 트랜스크립트 실측(2026-08) 기준<br>
+  <span style="font-size:11.5px">κλέος — 위업은 사라지고, 노래된 위업만이 남는다</span>
+</footer>
+
+</div>
+<script>
+function showScreen(i, el) {
+  document.querySelectorAll('.mock-screen').forEach((s, idx) => s.classList.toggle('active', idx === i));
+  document.querySelectorAll('.mock-tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+}
+</script>
+</body>
+</html>

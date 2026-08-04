@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/team-poem/kleos/main/assets/banner.svg" alt="KLEOS — κλέος. deeds vanish; the record endures. Agent session provenance." width="100%">
+  <img src="https://raw.githubusercontent.com/team-poem/kleos/main/assets/banner.svg" alt="KLEOS — deeds vanish; the record endures. Agent session provenance." width="100%">
 </p>
 
 # kleos
 
-> κλέος — deeds vanish; the record endures.
+> Deeds vanish; the record endures.
 
 **Agent session provenance.** When AI agents write most of your code, the *why*
 lives in the conversation, not the commit message. Kleos collects your agent
@@ -12,9 +12,46 @@ sessions (Claude Code transcripts first), maps them to repos/commits/PRs,
 redacts secrets, and lets your team jump from any commit or PR straight to the
 original conversation that produced it.
 
-- `kleos index` — scan and index local agent transcripts
-- `kleos show <commit|pr|session>` — open the session behind a commit
-- `kleos sync` — share redacted sessions with your team
+## Status
 
-**Status:** placeholder release — MVP under active development (2026).
-Originals never leave your machine; only redacted copies are shared.
+`M1 — indexer` is working:
+
+```
+$ kleos init
+archive ready at ~/.kleos/archive
+
+$ kleos index --all
+scanned 55 transcripts in 0.3s — indexed 55, commits 19, errors 0
+
+$ kleos show 4db5188
+commit 4db5188 was produced by:
+  9f3c327c-...   title: setting up the dev environment
+                 repo: github.com/... branches: main
+                 commits: 4  prompts: 28
+```
+
+- `kleos index [--all]` — scan `~/.claude/projects/**.jsonl`, build one
+  `manifest.json` per session (commits via bash-output evidence, PRs, files
+  touched, token usage, time range) plus a global index. Incremental by mtime;
+  `--all` forces a full rescan.
+- `kleos show <session|sha>` — reverse lookup: which session produced this
+  commit?
+
+Originals never leave your machine. Only redacted copies will ever sync (M3).
+
+## Install
+
+```
+npm i -g @team-poem/kleos
+```
+
+Zero runtime dependencies. Node >= 18.
+
+## Roadmap
+
+- **M1 indexer** ✅ retroactive indexing, manifest + commit join
+- **M2 local viewing** — session timeline viewer, `kleos watch`
+- **M3 redaction + sync** — fail-closed team sharing
+- **M4 team pilot** — PR deep links
+
+Spec: [`spec/kleos-mvp-spec.html`](spec/kleos-mvp-spec.html) · PRD: [`spec/prd.md`](spec/prd.md) · Dev log: [`spec/history.md`](spec/history.md)
