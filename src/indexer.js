@@ -3,7 +3,8 @@ import { join, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { readTranscript } from './transcript.js';
 import { buildManifest } from './manifest.js';
-import { canonicalRepoId } from './git.js';
+import { canonicalRepoId, listUserCommits } from './git.js';
+import { mergeCommits, isConfirmed } from './join.js';
 
 export const DEFAULT_ARCHIVE_ROOT = join(homedir(), '.kleos', 'archive');
 export const DEFAULT_TRANSCRIPTS_ROOT = join(homedir(), '.claude', 'projects');
@@ -44,7 +45,7 @@ export async function indexTranscripts({
 } = {}) {
   const files = listTranscriptFiles(transcriptsRoot);
   const index = all ? { sessions: {}, commits: {} } : loadIndex(archiveRoot);
-  const stats = { scanned: files.length, indexed: 0, skipped: 0, badLines: 0, commits: 0, errors: 0 };
+  const stats = { scanned: files.length, indexed: 0, skipped: 0, badLines: 0, commits: 0, inferred: 0, errors: 0 };
 
   for (const file of files) {
     const sessionId = basename(file, '.jsonl');
@@ -68,6 +69,14 @@ export async function indexTranscripts({
         sourcePath: file,
         resolveRepo: canonicalRepoId,
       });
+      // E2: commits by the local user in this session's repo during the
+      // session's time window join as inferred links (spec §5).
+      const [since, until] = manifest.timeRange;
+      const candidates = listUserCommits(manifest.cwd, since, until).map((sha) => ({
+        sha,
+        repo: manifest.repo.canonicalId,
+      }));
+      manifest.commits = mergeCommits(manifest.commits, candidates);
       const sessionDir = join(archiveRoot, 'sessions', sessionId);
       mkdirSync(sessionDir, { recursive: true });
       writeFileSync(join(sessionDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
@@ -77,17 +86,20 @@ export async function indexTranscripts({
         repo: manifest.repo.canonicalId,
         branches: manifest.branches,
         timeRange: manifest.timeRange,
-        commits: manifest.commits.length,
+        commits: manifest.commits.filter(isConfirmed).length,
+        inferredCommits: manifest.commits.filter((c) => !isConfirmed(c)).length,
         prs: manifest.prs.length,
         humanPrompts: manifest.counts.humanPrompts,
       };
       for (const commit of manifest.commits) {
-        const entry = index.commits[commit.sha] ?? { sessions: [], repo: null };
+        const entry = index.commits[commit.sha] ?? { sessions: [], repo: null, confirmed: false };
         if (!entry.sessions.includes(sessionId)) entry.sessions.push(sessionId);
         entry.repo = commit.repo ?? entry.repo;
+        entry.confirmed = entry.confirmed || isConfirmed(commit);
         index.commits[commit.sha] = entry;
       }
-      stats.commits += manifest.commits.length;
+      stats.commits += manifest.commits.filter(isConfirmed).length;
+      stats.inferred += manifest.commits.filter((c) => !isConfirmed(c)).length;
       stats.indexed += 1;
       log(`indexed ${sessionId} (${manifest.commits.length} commits)`);
     } catch (err) {
@@ -109,7 +121,13 @@ export function findInIndex(index, query) {
   const shas = Object.keys(index.commits).filter((sha) => sha.startsWith(q));
   if (shas.length > 0) {
     const ids = new Set(shas.flatMap((sha) => index.commits[sha].sessions ?? []));
-    return { kind: 'commit', shas, repos: shas.map((sha) => index.commits[sha].repo), sessionIds: [...ids] };
+    return {
+      kind: 'commit',
+      shas,
+      repos: shas.map((sha) => index.commits[sha].repo),
+      confirmed: shas.map((sha) => index.commits[sha].confirmed ?? false),
+      sessionIds: [...ids],
+    };
   }
   return { kind: 'none', sessionIds: [] };
 }

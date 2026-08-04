@@ -30,7 +30,7 @@ function printSession(id, row) {
   console.log(`  ${id}`);
   console.log(`    title:    ${row.title ?? '(untitled)'}`);
   console.log(`    repo:     ${row.repo ?? '(unknown)'}  branches: ${row.branches?.join(', ') || '-'}`);
-  console.log(`    commits:  ${row.commits}  prs: ${row.prs}  prompts: ${row.humanPrompts}`);
+  console.log(`    commits:  ${row.commits} confirmed + ${row.inferredCommits ?? 0} inferred  prs: ${row.prs}  prompts: ${row.humanPrompts}`);
   console.log(`    time:     ${range}`);
 }
 
@@ -50,7 +50,8 @@ switch (command) {
     console.log(
       `scanned ${stats.scanned} transcripts in ${secs}s — `
       + `indexed ${stats.indexed}, skipped ${stats.skipped}, `
-      + `commits ${stats.commits}, bad lines ${stats.badLines}, errors ${stats.errors}`,
+      + `commits ${stats.commits} confirmed + ${stats.inferred} inferred, `
+      + `bad lines ${stats.badLines}, errors ${stats.errors}`,
     );
     console.log(`archive: ${DEFAULT_ARCHIVE_ROOT}`);
     break;
@@ -67,7 +68,11 @@ switch (command) {
       process.exit(1);
     }
     if (found.kind === 'commit') {
-      const labels = found.shas.map((sha, i) => `${sha}${found.repos[i] ? ` (${found.repos[i]})` : ''}`);
+      const labels = found.shas.map((sha, i) => {
+        const repo = found.repos[i] ? ` (${found.repos[i]})` : '';
+        const grade = found.confirmed[i] ? 'confirmed' : 'inferred';
+        return `${sha.slice(0, 12)}${repo} [${grade}]`;
+      });
       console.log(`commit ${labels.join(', ')} was produced by:`);
     }
     for (const id of found.sessionIds) printSession(id, index.sessions[id]);

@@ -109,3 +109,34 @@ spec/code/* + spec/history.md)를 이식하고, 스펙 M1(소급 인덱서)을 �
 ### 다음 후보
 
 E2(시간창 교차) 조인, `kleos watch`, E3 트레일러 훅, index.db 전환 검토.
+
+## 2026-08-04 (루프 3회차) — E2 시간창 교차 조인
+
+### 목적
+
+E1 증거가 없는 커밋을 추정 링크로 잡는 E2 조인 구현 (스펙 §5: 세션 repo +
+시간창 + 본인 author 교차, E2 단독 = 추정 표기).
+
+### 진행·결정
+
+- `src/git.js` `listUserCommits(cwd, since, until)` — `git log --all
+  --since --until --author=<user.email>`. 실패는 전부 빈 배열(best-effort).
+- `src/join.js` 신설 — 순수 병합 함수 `mergeCommits`: E2 후보가 기존 커밋과
+  sha 프리픽스 일치하면 evidence만 추가(+짧은 sha를 풀 sha로 승격), 아니면
+  `time-window` 단독 증거의 추정 커밋으로 합류. `isConfirmed` =
+  bash-output/trailer 포함 여부.
+- 인덱스 세션 행에 `commits`(확정)/`inferredCommits` 분리, 커밋 엔트리에
+  `confirmed` 플래그. `kleos show`가 [confirmed]/[inferred] 표기.
+- I/O(git log)는 indexer에, 병합 규칙은 순수 함수에 — 테스트는 병합 규칙만.
+
+### 검증
+
+- 테스트 9건 통과 (병합·증거 승격·추정 합류 픽스처 추가).
+- 실데이터: 55세션 1.3초, **21 확정 + 19 추정**, 에러 0. 확정 링크는 확정
+  유지(4db5188 [confirmed]). 추정 링크 3건을 `git log -1`로 검증 — 실존·본인
+  author·세션 창 내부 확인. 추정 오탐 0(표본).
+
+### 다음 후보
+
+`kleos watch`(상주 인덱싱), E3 트레일러 훅(`kleos init`에 git hook 설치),
+M2 로컬 뷰어(세션 타임라인), 원본 복사 정책.

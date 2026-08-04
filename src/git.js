@@ -14,6 +14,28 @@ export function normalizeRemote(url) {
   return null;
 }
 
+// E2 evidence source: commits authored by the local git user inside a time
+// window. Any failure (missing dir, not a repo, no user email) yields [] —
+// inferred links are best-effort by design.
+export function listUserCommits(cwd, sinceIso, untilIso) {
+  if (!cwd || !sinceIso || !untilIso || !existsSync(cwd)) return [];
+  try {
+    const email = execFileSync('git', ['-C', cwd, 'config', 'user.email'], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 3000,
+    }).toString().trim();
+    if (!email) return [];
+    const out = execFileSync('git', [
+      '-C', cwd, 'log', '--all',
+      `--since=${sinceIso}`, `--until=${untilIso}`,
+      `--author=${email}`, '--pretty=%H',
+    ], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 }).toString();
+    return out.split('\n').map((s) => s.trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 // Resolves a session cwd to a canonical repo id, or null when the directory
 // is gone or has no remote. Results are cached per cwd for the process.
 export function canonicalRepoId(cwd) {
