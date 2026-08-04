@@ -1,0 +1,219 @@
+// Package syncer uploads shareable session copies to a team store. It is
+// fail-closed (spec §1 decision 5): absence of proof means no upload, and the
+// original transcript is never a candidate — it does not appear anywhere in
+// this package on purpose.
+package syncer
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/team-poem/kleos/internal/archive"
+	"github.com/team-poem/kleos/internal/manifest"
+	"github.com/team-poem/kleos/internal/redact"
+)
+
+func ConfigPath() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".kleos", "config.json")
+}
+
+type Config struct {
+	Store string `json:"store,omitempty"`
+}
+
+func LoadConfig() Config {
+	var cfg Config
+	if data, err := os.ReadFile(ConfigPath()); err == nil {
+		_ = json.Unmarshal(data, &cfg)
+	}
+	return cfg
+}
+
+func SaveConfig(cfg Config) error {
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(ConfigPath()), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(ConfigPath(), append(data, '\n'), 0o644)
+}
+
+// Store is the StoreBackend port (spec 6-3). The file:// backend covers a
+// mounted shared folder or NAS; S3-compatible storage is the next
+// implementation of this same port.
+type Store interface {
+	Upload(relPath, sourcePath string) error
+	UploadData(relPath string, data []byte) error
+}
+
+type fileStore struct{ root string }
+
+func (s fileStore) target(relPath string) (string, error) {
+	path := filepath.Join(s.root, relPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func (s fileStore) Upload(relPath, sourcePath string) error {
+	target, err := s.target(relPath)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(sourcePath)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(target, data, 0o644)
+}
+
+func (s fileStore) UploadData(relPath string, data []byte) error {
+	target, err := s.target(relPath)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(target, data, 0o644)
+}
+
+func NewStore(storeURL string) (Store, error) {
+	if root, ok := strings.CutPrefix(storeURL, "file://"); ok {
+		return fileStore{root: root}, nil
+	}
+	return nil, fmt.Errorf("unsupported store url %q — only file:// is implemented", storeURL)
+}
+
+type Eligibility struct {
+	OK     bool
+	Reason string
+}
+
+type FileFacts struct {
+	RedactedExists  bool
+	RedactedMtimeMs float64
+	SourceMtimeMs   float64
+}
+
+// Eligible applies the fail-closed rules.
+func Eligible(m *manifest.Manifest, facts FileFacts) Eligibility {
+	if !facts.RedactedExists {
+		return Eligibility{false, "no redacted copy"}
+	}
+	if !m.Redaction.Applied {
+		return Eligibility{false, "redaction not applied"}
+	}
+	if m.Redaction.RulesVersion == nil || *m.Redaction.RulesVersion != redact.RulesVersion {
+		return Eligibility{false, fmt.Sprintf("stale rules (current v%d)", redact.RulesVersion)}
+	}
+	if facts.SourceMtimeMs > 0 && facts.RedactedMtimeMs > 0 && facts.RedactedMtimeMs < facts.SourceMtimeMs {
+		return Eligibility{false, "redacted copy is older than the source transcript"}
+	}
+	return Eligibility{true, "ok"}
+}
+
+// SharedManifest masks machine-local paths (spec 4-4: cwd is masked in shared
+// copies). The local manifest keeps them for local viewing.
+func SharedManifest(m *manifest.Manifest, home string) ([]byte, error) {
+	data, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	var generic any
+	if err := json.Unmarshal(data, &generic); err != nil {
+		return nil, err
+	}
+	hits := redact.Hits{}
+	masked := maskStrings(generic, home, hits)
+	out, err := json.MarshalIndent(masked, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(out, '\n'), nil
+}
+
+func maskStrings(value any, home string, hits redact.Hits) any {
+	switch v := value.(type) {
+	case string:
+		return redact.String(v, home, hits)
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = maskStrings(item, home, hits)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			out[redact.String(k, home, hits)] = maskStrings(item, home, hits)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
+type Skip struct {
+	ID     string
+	Reason string
+}
+
+type Stats struct {
+	Uploaded int
+	Skipped  []Skip
+	DryRun   bool
+}
+
+// Run uploads redacted.jsonl plus the shared manifest for every eligible
+// session.
+func Run(store Store, root, home string, dryRun bool) (Stats, error) {
+	stats := Stats{DryRun: dryRun}
+	entries, err := os.ReadDir(filepath.Join(root, "sessions"))
+	if err != nil {
+		return stats, err
+	}
+	for _, entry := range entries {
+		id := entry.Name()
+		m, err := archive.LoadManifest(root, id)
+		if err != nil {
+			continue
+		}
+		redactedPath := filepath.Join(archive.SessionDir(root, id), "redacted.jsonl")
+		facts := FileFacts{}
+		if info, err := os.Stat(redactedPath); err == nil {
+			facts.RedactedExists = true
+			facts.RedactedMtimeMs = float64(info.ModTime().UnixMilli())
+		}
+		if m.Source.Path != "" {
+			if info, err := os.Stat(m.Source.Path); err == nil {
+				facts.SourceMtimeMs = float64(info.ModTime().UnixMilli())
+			}
+		}
+		eligibility := Eligible(m, facts)
+		if !eligibility.OK {
+			stats.Skipped = append(stats.Skipped, Skip{ID: id, Reason: eligibility.Reason})
+			continue
+		}
+		if !dryRun {
+			if err := store.Upload("sessions/"+id+"/redacted.jsonl", redactedPath); err != nil {
+				return stats, err
+			}
+			shared, err := SharedManifest(m, home)
+			if err != nil {
+				return stats, err
+			}
+			if err := store.UploadData("sessions/"+id+"/manifest.json", shared); err != nil {
+				return stats, err
+			}
+		}
+		stats.Uploaded++
+	}
+	sort.Slice(stats.Skipped, func(i, j int) bool { return stats.Skipped[i].ID < stats.Skipped[j].ID })
+	return stats, nil
+}

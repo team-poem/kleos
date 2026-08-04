@@ -42,10 +42,10 @@ Originals never leave your machine. Only redacted copies will ever sync (M3).
 ## Install
 
 ```
-npm i -g @team-poem/kleos
+go install github.com/team-poem/kleos@latest
 ```
 
-Zero runtime dependencies. Node >= 18.
+Single static binary, standard library only. Go >= 1.25 to build.
 
 ## Roadmap
 

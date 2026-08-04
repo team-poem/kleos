@@ -339,3 +339,34 @@ M1(3중 증거 인덱서) · M2(타임라인+웹 뷰어) · M3(리댁션+fail-cl
 watch 상주 파이프라인까지 — 스펙의 자율 구현 가능 범위 전부 완료.
 남은 것은 사용자/팀 결정이 필요한 M4: npm publish(2FA), 팀 스토어 호스팅
 선정(S3 백엔드), 팀원 온보딩, PR 커멘트 딥링크 자동화.
+
+## 2026-08-04 (저녁) — Go 전환
+
+### 목적·판단
+
+언어 토론 결론에 따라 전체를 Go로 재작성. 근거: 스펙 6-4가 뷰어를 "단일
+바이너리 웹서버"로 정의, watch 데몬+서버 동시성, `go install`/brew 배포.
+JS MVP는 가설 검증용 1차 구현으로 역할 완료 (git 이력에 보존).
+
+### 구조
+
+- `main.go` 스텁 + `internal/` 도메인 패키지: transcript(스키마리스 Event),
+  manifest(순수 추출기, **JSON은 schema v1과 바이트 호환**), gitx(best-effort
+  git + E3 훅), join(증거 병합), archive(인덱서·레이아웃), redact(3계층 +
+  audit), syncer(StoreBackend 포트 + fail-closed), timeline, viewer
+  (html/template 컨텍스트 이스케이프), watcher(폴링 — fsnotify 의존성 대신
+  stdlib, 수백 파일 mtime 스캔은 무시 가능한 비용).
+- **표준 라이브러리 외 의존성 0** 유지. 워처는 FSEvents 대신 3초 폴링.
+- Go RE2 제약: 대입문 리댁션의 백레퍼런스(\3)를 따옴표별 대안 패턴으로 재작성.
+
+### 검증
+
+- `go vet` 클린, `go test -race ./...` 9패키지 전부 통과 (JS 테스트 스위트
+  전량 포팅: 커밋 페어링, cd-prefix, 증거 그레이딩, 리댁션 3계층, fail-closed
+  5케이스, 원본 비업로드, XSS 픽스처, 워처 사이클).
+- 실데이터 게이트: 55세션 2.0초 재색인(28 확정+23 추정 — 오늘 세션 증가분
+  반영), `show 4db5188` 역참조 동일, redact→audit 잔존 0, sync dry-run에서
+  라이브 세션 stale 거부 재현, 타임라인·뷰어 라우트 스모크 통과.
+- JS 구현부(cli.js·src·test·package.json) 및 spec/code/node 제거,
+  spec/code/go 3편으로 교체. npm 배포 경로는 폐기 — 배포는
+  `go install github.com/team-poem/kleos@latest` (brew tap은 M4에서).

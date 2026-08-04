@@ -1,0 +1,289 @@
+// Package archive owns the on-disk layout (~/.kleos/archive) and the
+// incremental indexer. index.json stays byte-compatible with schema v1.
+package archive
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/team-poem/kleos/internal/gitx"
+	"github.com/team-poem/kleos/internal/join"
+	"github.com/team-poem/kleos/internal/manifest"
+	"github.com/team-poem/kleos/internal/transcript"
+)
+
+func DefaultRoot() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".kleos", "archive")
+}
+
+func DefaultTranscriptsRoot() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".claude", "projects")
+}
+
+type SessionRow struct {
+	MtimeMs         float64   `json:"mtimeMs"`
+	Title           string    `json:"title"`
+	Repo            string    `json:"repo"`
+	Branches        []string  `json:"branches"`
+	TimeRange       [2]string `json:"timeRange"`
+	Commits         int       `json:"commits"`
+	InferredCommits int       `json:"inferredCommits"`
+	PRs             int       `json:"prs"`
+	HumanPrompts    int       `json:"humanPrompts"`
+}
+
+type CommitEntry struct {
+	Sessions  []string `json:"sessions"`
+	Repo      string   `json:"repo"`
+	Confirmed bool     `json:"confirmed"`
+}
+
+type Index struct {
+	Sessions    map[string]SessionRow  `json:"sessions"`
+	Commits     map[string]CommitEntry `json:"commits"`
+	GeneratedAt string                 `json:"generatedAt"`
+}
+
+func newIndex() *Index {
+	return &Index{Sessions: map[string]SessionRow{}, Commits: map[string]CommitEntry{}}
+}
+
+func LoadIndex(root string) (*Index, error) {
+	data, err := os.ReadFile(filepath.Join(root, "index.json"))
+	if err != nil {
+		return nil, err
+	}
+	idx := newIndex()
+	if err := json.Unmarshal(data, idx); err != nil {
+		return nil, err
+	}
+	return idx, nil
+}
+
+func loadOrEmptyIndex(root string) *Index {
+	if idx, err := LoadIndex(root); err == nil {
+		return idx
+	}
+	return newIndex() // regenerable — rebuild on absence or corruption
+}
+
+func SessionDir(root, sessionID string) string {
+	return filepath.Join(root, "sessions", sessionID)
+}
+
+func LoadManifest(root, sessionID string) (*manifest.Manifest, error) {
+	data, err := os.ReadFile(filepath.Join(SessionDir(root, sessionID), "manifest.json"))
+	if err != nil {
+		return nil, err
+	}
+	var m manifest.Manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+func writeJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o644)
+}
+
+func ListTranscriptFiles(transcriptsRoot string) []string {
+	projects, err := os.ReadDir(transcriptsRoot)
+	if err != nil {
+		return nil
+	}
+	var files []string
+	for _, p := range projects {
+		entries, err := os.ReadDir(filepath.Join(transcriptsRoot, p.Name()))
+		if err != nil {
+			continue // not a directory or unreadable — skip, never abort
+		}
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".jsonl") {
+				files = append(files, filepath.Join(transcriptsRoot, p.Name(), e.Name()))
+			}
+		}
+	}
+	sort.Strings(files)
+	return files
+}
+
+type IndexStats struct {
+	Scanned    int
+	Indexed    int
+	IndexedIDs []string
+	Skipped    int
+	BadLines   int
+	Commits    int
+	Inferred   int
+	Errors     int
+}
+
+type IndexOptions struct {
+	Root            string
+	TranscriptsRoot string
+	All             bool
+	ResolveRepo     func(string) string
+	ListCommits     func(cwd, since, until string) []gitx.UserCommit
+	Log             func(string)
+}
+
+func (o *IndexOptions) fill() {
+	if o.Root == "" {
+		o.Root = DefaultRoot()
+	}
+	if o.TranscriptsRoot == "" {
+		o.TranscriptsRoot = DefaultTranscriptsRoot()
+	}
+	if o.ResolveRepo == nil {
+		o.ResolveRepo = gitx.CanonicalRepoID
+	}
+	if o.ListCommits == nil {
+		o.ListCommits = gitx.ListUserCommits
+	}
+	if o.Log == nil {
+		o.Log = func(string) {}
+	}
+}
+
+// IndexTranscripts scans transcripts, writes one manifest per session, and
+// aggregates index.json with a commit reverse map. Incremental via mtime
+// unless All.
+func IndexTranscripts(opts IndexOptions) (*Index, IndexStats, error) {
+	opts.fill()
+	files := ListTranscriptFiles(opts.TranscriptsRoot)
+	var idx *Index
+	if opts.All {
+		idx = newIndex()
+	} else {
+		idx = loadOrEmptyIndex(opts.Root)
+	}
+	stats := IndexStats{Scanned: len(files)}
+
+	for _, file := range files {
+		sessionID := strings.TrimSuffix(filepath.Base(file), ".jsonl")
+		info, err := os.Stat(file)
+		if err != nil {
+			stats.Errors++
+			continue
+		}
+		mtimeMs := float64(info.ModTime().UnixMilli())
+		if known, ok := idx.Sessions[sessionID]; ok && !opts.All && known.MtimeMs == mtimeMs {
+			stats.Skipped++
+			continue
+		}
+
+		events, badLines, err := transcript.Read(file)
+		if err != nil {
+			stats.Errors++
+			opts.Log("failed " + sessionID + ": " + err.Error())
+			continue
+		}
+		stats.BadLines += badLines
+
+		m := manifest.Build(events, sessionID, file, opts.ResolveRepo)
+		// E2/E3: user commits in the session window join as graded candidates.
+		candidates := opts.ListCommits(m.Cwd, m.TimeRange[0], m.TimeRange[1])
+		m.Commits = join.MergeCandidates(m.Commits, sessionID, m.Repo.CanonicalID, candidates)
+
+		if err := writeJSON(filepath.Join(SessionDir(opts.Root, sessionID), "manifest.json"), m); err != nil {
+			stats.Errors++
+			continue
+		}
+
+		confirmed, inferred := 0, 0
+		for _, c := range m.Commits {
+			if join.IsConfirmed(c) {
+				confirmed++
+			} else {
+				inferred++
+			}
+			entry := idx.Commits[c.Sha]
+			if !slices.Contains(entry.Sessions, sessionID) {
+				entry.Sessions = append(entry.Sessions, sessionID)
+			}
+			if c.Repo != "" {
+				entry.Repo = c.Repo
+			}
+			entry.Confirmed = entry.Confirmed || join.IsConfirmed(c)
+			idx.Commits[c.Sha] = entry
+		}
+		idx.Sessions[sessionID] = SessionRow{
+			MtimeMs:         mtimeMs,
+			Title:           m.Title,
+			Repo:            m.Repo.CanonicalID,
+			Branches:        m.Branches,
+			TimeRange:       m.TimeRange,
+			Commits:         confirmed,
+			InferredCommits: inferred,
+			PRs:             len(m.PRs),
+			HumanPrompts:    m.Counts.HumanPrompts,
+		}
+		stats.Commits += confirmed
+		stats.Inferred += inferred
+		stats.Indexed++
+		stats.IndexedIDs = append(stats.IndexedIDs, sessionID)
+	}
+
+	idx.GeneratedAt = time.Now().UTC().Format(time.RFC3339)
+	if err := writeJSON(filepath.Join(opts.Root, "index.json"), idx); err != nil {
+		return idx, stats, err
+	}
+	return idx, stats, nil
+}
+
+type Found struct {
+	Kind       string // "session" | "commit" | "none"
+	Shas       []string
+	SessionIDs []string
+}
+
+// Find matches a query against session-id prefixes first, then commit-sha
+// prefixes.
+func (idx *Index) Find(query string) Found {
+	q := strings.ToLower(query)
+	var sessions []string
+	for id := range idx.Sessions {
+		if strings.HasPrefix(strings.ToLower(id), q) {
+			sessions = append(sessions, id)
+		}
+	}
+	sort.Strings(sessions)
+	if len(sessions) > 0 {
+		return Found{Kind: "session", SessionIDs: sessions}
+	}
+	var shas []string
+	seen := map[string]bool{}
+	for sha := range idx.Commits {
+		if strings.HasPrefix(sha, q) {
+			shas = append(shas, sha)
+			for _, id := range idx.Commits[sha].Sessions {
+				seen[id] = true
+			}
+		}
+	}
+	sort.Strings(shas)
+	if len(shas) > 0 {
+		ids := make([]string, 0, len(seen))
+		for id := range seen {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		return Found{Kind: "commit", Shas: shas, SessionIDs: ids}
+	}
+	return Found{Kind: "none"}
+}

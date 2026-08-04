@@ -15,15 +15,15 @@ large guide end-to-end.
 
 ## Code Rules
 
-Code guidance is split under `spec/code/node/`. Read the relevant file for the
-task:
+The implementation is Go (rewritten from the JS MVP on 2026-08-04). Guidance
+is split under `spec/code/go/`. Read the relevant file for the task:
 
-- When creating or editing modules, functions, CLI commands, or project
-  structure, read `spec/code/node/style.md`.
+- When creating or editing packages, functions, CLI commands, or project
+  structure, read `spec/code/go/style.md`.
 - When designing error handling, parser tolerance, exit codes, or user-facing
-  messages, read `spec/code/node/errors.md`.
+  messages, read `spec/code/go/errors.md`.
 - When writing or changing tests and fixtures, read
-  `spec/code/node/testing.md`.
+  `spec/code/go/testing.md`.
 
 ## Default Behavior
 
