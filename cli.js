@@ -40,6 +40,13 @@ switch (command) {
   case 'init': {
     mkdirSync(join(DEFAULT_ARCHIVE_ROOT, 'sessions'), { recursive: true });
     console.log(`archive ready at ${DEFAULT_ARCHIVE_ROOT}`);
+    const { installHook } = await import('./src/hook.js');
+    const result = installHook(process.cwd());
+    if (result === 'installed') {
+      console.log('git hook installed: prepare-commit-msg (Agent-Session trailer)');
+    } else if (result === 'foreign') {
+      console.log('skipped git hook: a prepare-commit-msg hook from another tool exists');
+    }
     break;
   }
   case 'index': {

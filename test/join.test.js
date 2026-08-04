@@ -21,3 +21,17 @@ test('mergeCommits joins unmatched candidates as inferred links', () => {
   assert.deepEqual(merged[1], { sha: 'ffff111', repo: 'g/t/r', evidence: ['time-window'] });
   assert.equal(isConfirmed(merged[1]), false);
 });
+
+test('gradeCandidate: own trailer confirms, foreign trailer drops, none infers', async () => {
+  const { gradeCandidate } = await import('../src/join.js');
+  assert.deepEqual(gradeCandidate('s1', { sha: 'a', trailerSessions: ['s1'] }), ['trailer', 'time-window']);
+  assert.equal(gradeCandidate('s1', { sha: 'a', trailerSessions: ['s2'] }), null);
+  assert.deepEqual(gradeCandidate('s1', { sha: 'a', trailerSessions: [] }), ['time-window']);
+  assert.deepEqual(gradeCandidate('s1', { sha: 'a' }), ['time-window']);
+});
+
+test('mergeCommits honors candidate evidence and strips trailerSessions', () => {
+  const merged = mergeCommits([], [{ sha: 'ffff222', repo: 'g/t/r', evidence: ['trailer', 'time-window'], trailerSessions: ['s1'] }]);
+  assert.deepEqual(merged, [{ sha: 'ffff222', repo: 'g/t/r', evidence: ['trailer', 'time-window'] }]);
+  assert.equal(isConfirmed(merged[0]), true);
+});

@@ -14,9 +14,9 @@ export function normalizeRemote(url) {
   return null;
 }
 
-// E2 evidence source: commits authored by the local git user inside a time
-// window. Any failure (missing dir, not a repo, no user email) yields [] —
-// inferred links are best-effort by design.
+// E2/E3 evidence source: commits authored by the local git user inside a time
+// window, each with its Agent-Session trailers (spec §5). Any failure yields
+// [] — inferred links are best-effort by design.
 export function listUserCommits(cwd, sinceIso, untilIso) {
   if (!cwd || !sinceIso || !untilIso || !existsSync(cwd)) return [];
   try {
@@ -25,12 +25,20 @@ export function listUserCommits(cwd, sinceIso, untilIso) {
       timeout: 3000,
     }).toString().trim();
     if (!email) return [];
+    // %x1f separates sha from trailers, %x1e separates multiple trailer values.
     const out = execFileSync('git', [
       '-C', cwd, 'log', '--all',
       `--since=${sinceIso}`, `--until=${untilIso}`,
-      `--author=${email}`, '--pretty=%H',
+      `--author=${email}`,
+      '--pretty=%H%x1f%(trailers:key=Agent-Session,valueonly,separator=%x1e)',
     ], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 }).toString();
-    return out.split('\n').map((s) => s.trim()).filter(Boolean);
+    return out.split('\n').map((s) => s.trim()).filter(Boolean).map((line) => {
+      const [sha, trailers = ''] = line.split('');
+      return {
+        sha,
+        trailerSessions: trailers.split('').map((t) => t.trim()).filter(Boolean),
+      };
+    });
   } catch {
     return [];
   }

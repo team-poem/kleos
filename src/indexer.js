@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { readTranscript } from './transcript.js';
 import { buildManifest } from './manifest.js';
 import { canonicalRepoId, listUserCommits } from './git.js';
-import { mergeCommits, isConfirmed } from './join.js';
+import { mergeCommits, gradeCandidate, isConfirmed } from './join.js';
 
 export const DEFAULT_ARCHIVE_ROOT = join(homedir(), '.kleos', 'archive');
 export const DEFAULT_TRANSCRIPTS_ROOT = join(homedir(), '.claude', 'projects');
@@ -69,13 +69,13 @@ export async function indexTranscripts({
         sourcePath: file,
         resolveRepo: canonicalRepoId,
       });
-      // E2: commits by the local user in this session's repo during the
-      // session's time window join as inferred links (spec §5).
+      // E2/E3: commits by the local user in this session's window. A trailer
+      // naming this session confirms; a foreign trailer excludes; the rest
+      // join as inferred links (spec §5).
       const [since, until] = manifest.timeRange;
-      const candidates = listUserCommits(manifest.cwd, since, until).map((sha) => ({
-        sha,
-        repo: manifest.repo.canonicalId,
-      }));
+      const candidates = listUserCommits(manifest.cwd, since, until)
+        .map((c) => ({ ...c, repo: manifest.repo.canonicalId, evidence: gradeCandidate(sessionId, c) }))
+        .filter((c) => c.evidence !== null);
       manifest.commits = mergeCommits(manifest.commits, candidates);
       const sessionDir = join(archiveRoot, 'sessions', sessionId);
       mkdirSync(sessionDir, { recursive: true });

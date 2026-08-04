@@ -140,3 +140,37 @@ E1 증거가 없는 커밋을 추정 링크로 잡는 E2 조인 구현 (스펙 �
 
 `kleos watch`(상주 인덱싱), E3 트레일러 훅(`kleos init`에 git hook 설치),
 M2 로컬 뷰어(세션 타임라인), 원본 복사 정책.
+
+## 2026-08-04 (루프 4회차) — E3 커밋 트레일러 (3중 증거 완성)
+
+### 목적
+
+스펙 §5의 마지막 증거 E3: `Agent-Session` 트레일러의 쓰기(git hook)와
+읽기(인덱서 승격) 양방향 구현.
+
+### 진행·결정
+
+- `src/hook.js` — `prepare-commit-msg` 훅 스크립트 + 설치기. 활성 세션 판정은
+  "리포 경로의 escaped 트랜스크립트 디렉토리에서 최신 .jsonl mtime 15분 이내"
+  휴리스틱. `git interpret-trailers --if-exists doNothing`으로 중복 방지,
+  merge/squash 커밋 제외. 남의 훅은 절대 덮어쓰지 않음(marker 검사).
+- `kleos init`이 git 리포 안에서 실행되면 훅 자동 설치.
+- `listUserCommits`가 커밋별 `Agent-Session` 트레일러를 함께 반환
+  (`%x1f`/`%x1e` 구분자).
+- `gradeCandidate` (순수 함수): 내 세션 트레일러 = confirmed(trailer),
+  남의 세션 트레일러 = 후보 제외(정밀도 향상), 무트레일러 = inferred.
+
+### 검증
+
+- 테스트 11건 통과.
+- E3 엔드투엔드는 실 트랜스크립트 오염 방지를 위해 격리 환경(임시 HOME +
+  임시 리포 + 합성 세션 파일)에서: 훅 설치(755) → 커밋 → 메시지에
+  `Agent-Session: e3test-…` 삽입 확인 → 리더가 trailerSessions로 파싱 확인.
+- 실데이터 재색인 회귀 없음. kleos 리포에 훅 실설치(도그푸딩) — 단, 세션
+  cwd가 dsu-fde라 kleos 경로 세션이 생기기 전까지 트레일러는 실발화 안 함
+  (예상된 동작).
+
+### 다음 후보
+
+`kleos watch`(상주 인덱싱), M2 로컬 뷰어(세션 타임라인 출력·`kleos show`
+상세화), 원본 복사 정책, index.db 전환 검토.
