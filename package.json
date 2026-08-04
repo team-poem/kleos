@@ -1,0 +1,35 @@
+{
+  "name": "@team-poem/kleos",
+  "version": "0.0.1",
+  "description": "Agent session provenance — deeds vanish; the record endures. Preserves the AI agent conversations behind your commits and links them back from commits/PRs. Under active development.",
+  "keywords": [
+    "ai",
+    "agent",
+    "provenance",
+    "session",
+    "transcript",
+    "claude-code",
+    "git",
+    "archive"
+  ],
+  "license": "MIT",
+  "author": "Kangmin Kim <amazon7737@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/team-poem/kleos.git"
+  },
+  "homepage": "https://github.com/team-poem/kleos#readme",
+  "bugs": {
+    "url": "https://github.com/team-poem/kleos/issues"
+  },
+  "bin": {
+    "kleos": "./cli.js"
+  },
+  "files": [
+    "cli.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  }
+}
