@@ -14,6 +14,8 @@ Usage:
   kleos index [--all]         index Claude Code transcripts (--all: full rescan)
   kleos show <session|sha> [--timeline] [--tools]
                               show sessions; --timeline renders the conversation
+  kleos watch                 resident mode: auto index+redact+sync on changes
+  kleos serve [--port]        local web viewer (list, timeline, /c/<sha> links)
   kleos redact [--audit]      create shareable redacted copies; --audit checks residue
   kleos sync [--dry-run]      upload redacted+manifest to the team store (fail-closed)
   kleos help                  show this help
@@ -131,6 +133,14 @@ switch (command) {
       }
       await printTimeline(found.sessionIds[0], { includeTools: args.includes('--tools') });
     }
+    break;
+  }
+  case 'watch': {
+    const { startWatcher } = await import('./src/watch.js');
+    const log = (line) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${line}`);
+    const watcher = startWatcher({ log });
+    console.log('kleos watch — indexing new sessions as they change (ctrl-c to stop)');
+    await watcher.runCycle();
     break;
   }
   case 'serve': {

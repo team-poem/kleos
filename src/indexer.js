@@ -45,7 +45,7 @@ export async function indexTranscripts({
 } = {}) {
   const files = listTranscriptFiles(transcriptsRoot);
   const index = all ? { sessions: {}, commits: {} } : loadIndex(archiveRoot);
-  const stats = { scanned: files.length, indexed: 0, skipped: 0, badLines: 0, commits: 0, inferred: 0, errors: 0 };
+  const stats = { scanned: files.length, indexed: 0, indexedIds: [], skipped: 0, badLines: 0, commits: 0, inferred: 0, errors: 0 };
 
   for (const file of files) {
     const sessionId = basename(file, '.jsonl');
@@ -101,6 +101,7 @@ export async function indexTranscripts({
       stats.commits += manifest.commits.filter(isConfirmed).length;
       stats.inferred += manifest.commits.filter((c) => !isConfirmed(c)).length;
       stats.indexed += 1;
+      stats.indexedIds.push(sessionId);
       log(`indexed ${sessionId} (${manifest.commits.length} commits)`);
     } catch (err) {
       stats.errors += 1;

@@ -11,9 +11,10 @@ function sessionDirs(archiveRoot) {
   return readdirSync(root).map((id) => ({ id, dir: join(root, id) }));
 }
 
-export async function redactSessions({ archiveRoot = DEFAULT_ARCHIVE_ROOT, log = () => {} } = {}) {
+export async function redactSessions({ archiveRoot = DEFAULT_ARCHIVE_ROOT, only = null, log = () => {} } = {}) {
   const stats = { sessions: 0, skippedNoSource: 0, hits: {} };
   for (const { id, dir } of sessionDirs(archiveRoot)) {
+    if (only && !only.has(id)) continue;
     const manifestPath = join(dir, 'manifest.json');
     if (!existsSync(manifestPath)) continue;
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
