@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/team-poem/kleos/internal/gitx"
-	"github.com/team-poem/kleos/internal/manifest"
+	"github.com/team-poem/kleos/pkg/gitx"
+	"github.com/team-poem/kleos/pkg/manifest"
 )
 
 func TestGradeCandidate(t *testing.T) {

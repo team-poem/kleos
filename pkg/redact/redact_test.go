@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/team-poem/kleos/internal/transcript"
+	"github.com/team-poem/kleos/pkg/transcript"
 )
 
 // Synthetic secrets only — shapes match real formats, values are fake.

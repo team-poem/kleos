@@ -10,10 +10,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/team-poem/kleos/internal/archive"
-	"github.com/team-poem/kleos/internal/join"
-	"github.com/team-poem/kleos/internal/timeline"
-	"github.com/team-poem/kleos/internal/transcript"
+	"github.com/team-poem/kleos/pkg/archive"
+	"github.com/team-poem/kleos/pkg/join"
+	"github.com/team-poem/kleos/pkg/timeline"
+	"github.com/team-poem/kleos/pkg/transcript"
 )
 
 var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html><html><head>

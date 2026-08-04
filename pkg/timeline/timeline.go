@@ -5,8 +5,8 @@ package timeline
 import (
 	"sort"
 
-	"github.com/team-poem/kleos/internal/manifest"
-	"github.com/team-poem/kleos/internal/transcript"
+	"github.com/team-poem/kleos/pkg/manifest"
+	"github.com/team-poem/kleos/pkg/transcript"
 )
 
 type Entry struct {

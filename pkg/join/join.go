@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/team-poem/kleos/internal/gitx"
-	"github.com/team-poem/kleos/internal/manifest"
+	"github.com/team-poem/kleos/pkg/gitx"
+	"github.com/team-poem/kleos/pkg/manifest"
 )
 
 func IsConfirmed(c manifest.Commit) bool {

@@ -3,7 +3,7 @@
 - Go >= 1.25, **standard library only** — the collector must be installable
   anywhere without a dependency audit. A dependency needs a written
   justification in `spec/history.md`.
-- `main.go` is a stub calling `cli.Execute`. `internal/cli` is the only
+- `main.go` is a stub calling `cli.Execute`. `pkg/cli` is the only
   package with CLI side effects (argv, stdout, exit codes).
 - Packages by domain, not layer: `transcript`, `manifest`, `gitx`, `join`,
   `archive`, `redact`, `syncer`, `timeline`, `viewer`, `watcher`. One package

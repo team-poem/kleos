@@ -350,7 +350,7 @@ JS MVP는 가설 검증용 1차 구현으로 역할 완료 (git 이력에 보존
 
 ### 구조
 
-- `main.go` 스텁 + `internal/` 도메인 패키지: transcript(스키마리스 Event),
+- `main.go` 스텁 + `pkg/` 도메인 패키지: transcript(스키마리스 Event),
   manifest(순수 추출기, **JSON은 schema v1과 바이트 호환**), gitx(best-effort
   git + E3 훅), join(증거 병합), archive(인덱서·레이아웃), redact(3계층 +
   audit), syncer(StoreBackend 포트 + fail-closed), timeline, viewer

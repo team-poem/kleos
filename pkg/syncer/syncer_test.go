@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/team-poem/kleos/internal/manifest"
-	"github.com/team-poem/kleos/internal/redact"
+	"github.com/team-poem/kleos/pkg/manifest"
+	"github.com/team-poem/kleos/pkg/redact"
 )
 
 func okManifest() *manifest.Manifest {

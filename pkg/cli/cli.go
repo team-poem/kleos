@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/team-poem/kleos/internal/archive"
-	"github.com/team-poem/kleos/internal/gitx"
-	"github.com/team-poem/kleos/internal/redact"
-	"github.com/team-poem/kleos/internal/syncer"
-	"github.com/team-poem/kleos/internal/timeline"
-	"github.com/team-poem/kleos/internal/transcript"
-	"github.com/team-poem/kleos/internal/viewer"
-	"github.com/team-poem/kleos/internal/watcher"
+	"github.com/team-poem/kleos/pkg/archive"
+	"github.com/team-poem/kleos/pkg/gitx"
+	"github.com/team-poem/kleos/pkg/redact"
+	"github.com/team-poem/kleos/pkg/syncer"
+	"github.com/team-poem/kleos/pkg/timeline"
+	"github.com/team-poem/kleos/pkg/transcript"
+	"github.com/team-poem/kleos/pkg/viewer"
+	"github.com/team-poem/kleos/pkg/watcher"
 )
 
 const version = "0.2.0"

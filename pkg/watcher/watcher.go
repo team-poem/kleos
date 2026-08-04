@@ -10,9 +10,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/team-poem/kleos/internal/archive"
-	"github.com/team-poem/kleos/internal/redact"
-	"github.com/team-poem/kleos/internal/syncer"
+	"github.com/team-poem/kleos/pkg/archive"
+	"github.com/team-poem/kleos/pkg/redact"
+	"github.com/team-poem/kleos/pkg/syncer"
 )
 
 type CycleResult struct {

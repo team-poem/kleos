@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/team-poem/kleos/internal/transcript"
+	"github.com/team-poem/kleos/pkg/transcript"
 )
 
 type Commit struct {

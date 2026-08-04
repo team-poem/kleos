@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/team-poem/kleos/internal/gitx"
-	"github.com/team-poem/kleos/internal/join"
-	"github.com/team-poem/kleos/internal/manifest"
-	"github.com/team-poem/kleos/internal/transcript"
+	"github.com/team-poem/kleos/pkg/gitx"
+	"github.com/team-poem/kleos/pkg/join"
+	"github.com/team-poem/kleos/pkg/manifest"
+	"github.com/team-poem/kleos/pkg/transcript"
 )
 
 func DefaultRoot() string {

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/team-poem/kleos/internal/cli"
+	"github.com/team-poem/kleos/pkg/cli"
 )
 
 func main() {

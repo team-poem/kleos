@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/team-poem/kleos/internal/transcript"
+	"github.com/team-poem/kleos/pkg/transcript"
 )
 
 const RulesVersion = 1

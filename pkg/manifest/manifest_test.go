@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/team-poem/kleos/internal/transcript"
+	"github.com/team-poem/kleos/pkg/transcript"
 )
 
 func bashCommit(id, command string) transcript.Event {

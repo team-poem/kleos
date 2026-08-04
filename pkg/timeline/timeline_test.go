@@ -3,7 +3,7 @@ package timeline
 import (
 	"testing"
 
-	"github.com/team-poem/kleos/internal/transcript"
+	"github.com/team-poem/kleos/pkg/transcript"
 )
 
 var events = []transcript.Event{

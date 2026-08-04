@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/team-poem/kleos/internal/archive"
-	"github.com/team-poem/kleos/internal/transcript"
+	"github.com/team-poem/kleos/pkg/archive"
+	"github.com/team-poem/kleos/pkg/transcript"
 )
 
 type RunStats struct {

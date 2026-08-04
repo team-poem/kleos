@@ -12,9 +12,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/team-poem/kleos/internal/archive"
-	"github.com/team-poem/kleos/internal/manifest"
-	"github.com/team-poem/kleos/internal/redact"
+	"github.com/team-poem/kleos/pkg/archive"
+	"github.com/team-poem/kleos/pkg/manifest"
+	"github.com/team-poem/kleos/pkg/redact"
 )
 
 func ConfigPath() string {
