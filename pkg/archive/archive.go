@@ -14,6 +14,7 @@ import (
 	"github.com/team-poem/kleos/pkg/gitx"
 	"github.com/team-poem/kleos/pkg/join"
 	"github.com/team-poem/kleos/pkg/manifest"
+	"github.com/team-poem/kleos/pkg/prlink"
 	"github.com/team-poem/kleos/pkg/transcript"
 )
 
@@ -45,14 +46,29 @@ type CommitEntry struct {
 	Confirmed bool     `json:"confirmed"`
 }
 
+// PREntry is the pull-request reverse map, keyed by prlink.Ref.Key()
+// ("github.com/org/repo#12"). It is additive to the schema-v1 index: an older
+// index.json simply has none, and the next `kleos index` fills it in.
+type PREntry struct {
+	Sessions []string `json:"sessions"`
+	Repo     string   `json:"repo"`
+	Number   string   `json:"number"`
+	URL      string   `json:"url"`
+}
+
 type Index struct {
 	Sessions    map[string]SessionRow  `json:"sessions"`
 	Commits     map[string]CommitEntry `json:"commits"`
+	PRs         map[string]PREntry     `json:"prs,omitempty"`
 	GeneratedAt string                 `json:"generatedAt"`
 }
 
 func newIndex() *Index {
-	return &Index{Sessions: map[string]SessionRow{}, Commits: map[string]CommitEntry{}}
+	return &Index{
+		Sessions: map[string]SessionRow{},
+		Commits:  map[string]CommitEntry{},
+		PRs:      map[string]PREntry{},
+	}
 }
 
 func LoadIndex(root string) (*Index, error) {
@@ -63,6 +79,9 @@ func LoadIndex(root string) (*Index, error) {
 	idx := newIndex()
 	if err := json.Unmarshal(data, idx); err != nil {
 		return nil, err
+	}
+	if idx.PRs == nil {
+		idx.PRs = map[string]PREntry{} // index written before PR reverse lookup existed
 	}
 	return idx, nil
 }
@@ -240,6 +259,17 @@ func (idx *Index) Add(sessionID string, mtimeMs float64, m *manifest.Manifest) (
 		entry.Confirmed = entry.Confirmed || join.IsConfirmed(c)
 		idx.Commits[c.Sha] = entry
 	}
+	for _, ref := range prlink.FromManifest(m.Repo.CanonicalID, m.PRs) {
+		entry := idx.PRs[ref.Key()]
+		if !slices.Contains(entry.Sessions, sessionID) {
+			entry.Sessions = append(entry.Sessions, sessionID)
+		}
+		entry.Repo, entry.Number = ref.Repo, ref.Number
+		if entry.URL == "" {
+			entry.URL = ref.URL
+		}
+		idx.PRs[ref.Key()] = entry
+	}
 	idx.Sessions[sessionID] = SessionRow{
 		MtimeMs:         mtimeMs,
 		Title:           m.Title,
@@ -274,15 +304,49 @@ func IndexFromManifests(manifests map[string]*manifest.Manifest) *Index {
 }
 
 type Found struct {
-	Kind       string // "session" | "commit" | "none"
+	Kind       string // "session" | "commit" | "pr" | "none"
 	Shas       []string
+	PRs        []string // index keys, e.g. github.com/team-poem/kleos#159
 	SessionIDs []string
 }
 
+// FindPR resolves a pull-request reference. A bare number matches across
+// repos, because that is how people refer to PRs out loud.
+func (idx *Index) FindPR(ref prlink.Ref) Found {
+	var keys []string
+	seen := map[string]bool{}
+	for key, entry := range idx.PRs {
+		if entry.Number != ref.Number {
+			continue
+		}
+		if ref.Repo != "" && entry.Repo != ref.Repo {
+			continue
+		}
+		keys = append(keys, key)
+		for _, id := range entry.Sessions {
+			seen[id] = true
+		}
+	}
+	if len(keys) == 0 {
+		return Found{Kind: "none"}
+	}
+	sort.Strings(keys)
+	ids := make([]string, 0, len(seen))
+	for id := range seen {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return Found{Kind: "pr", PRs: keys, SessionIDs: ids}
+}
+
 // Find matches a query against session-id prefixes first, then commit-sha
-// prefixes.
+// prefixes, then pull requests. An explicit PR shape (`#12`, a pull url,
+// `org/repo#12`) short-circuits: nothing else can be meant by it.
 func (idx *Index) Find(query string) Found {
 	q := strings.ToLower(query)
+	if ref, ok := prlink.ParseRef(query); ok && (ref.Repo != "" || strings.HasPrefix(query, "#")) {
+		return idx.FindPR(ref)
+	}
 	var sessions []string
 	for id := range idx.Sessions {
 		if strings.HasPrefix(strings.ToLower(id), q) {
@@ -311,6 +375,11 @@ func (idx *Index) Find(query string) Found {
 		}
 		sort.Strings(ids)
 		return Found{Kind: "commit", Shas: shas, SessionIDs: ids}
+	}
+	// A bare number is a PR only once nothing else claimed it — short shas
+	// are digits too.
+	if ref, ok := prlink.ParseRef(query); ok {
+		return idx.FindPR(ref)
 	}
 	return Found{Kind: "none"}
 }
