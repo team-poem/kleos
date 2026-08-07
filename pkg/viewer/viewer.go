@@ -97,10 +97,6 @@ var commitTmpl = template.Must(template.New("commit").Parse(`
 </tbody></table>
 {{end}}`))
 
-// Server renders one Source — your own archive (Local) or a team store
-// (FromStore). The routes are identical either way, which is the point: a
-// /c/<sha> link a teammate pastes into a PR resolves the same way for
-// everyone.
 var prTmpl = template.Must(template.New("pr").Parse(`
 {{range .}}
 <h2 class="mono">{{.Label}}{{if .URL}} <a class="soft" href="{{.URL}}">↗</a>{{end}}</h2>
@@ -113,6 +109,10 @@ var prTmpl = template.Must(template.New("pr").Parse(`
 </tbody></table>
 {{end}}`))
 
+// Server renders one Source — your own archive (Local) or a team store
+// (FromStore). The routes are identical either way, which is the point: a
+// /c/<sha> link a teammate pastes into a PR resolves the same way for
+// everyone.
 type Server struct {
 	Source Source
 }
