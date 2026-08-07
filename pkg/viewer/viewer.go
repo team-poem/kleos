@@ -4,16 +4,15 @@
 package viewer
 
 import (
+	"errors"
 	"html/template"
 	"net/http"
-	"os"
 	"sort"
 	"strings"
 
 	"github.com/team-poem/kleos/pkg/archive"
 	"github.com/team-poem/kleos/pkg/join"
 	"github.com/team-poem/kleos/pkg/timeline"
-	"github.com/team-poem/kleos/pkg/transcript"
 )
 
 var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html><html><head>
@@ -29,6 +28,8 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html><html><h
   header a { color:var(--gold); text-decoration:none; font-family:Didot,Georgia,serif;
              font-size:26px; letter-spacing:4px; }
   header span { color:var(--soft); font-size:12.5px; }
+  header .src { margin-left:auto; font-family:Menlo,monospace; font-size:11.5px;
+                border:1px solid var(--line); border-radius:99px; padding:2px 10px; }
   table { border-collapse:collapse; width:100%; font-size:13.5px; background:var(--panel);
           border:1px solid var(--line); border-radius:10px; overflow:hidden; }
   th, td { padding:9px 12px; text-align:left; border-bottom:1px solid var(--line); vertical-align:top; }
@@ -51,7 +52,8 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html><html><h
   .meta b { color:var(--text); }
   .toggle { font-size:12.5px; color:var(--soft); margin-bottom:10px; display:inline-block; }
 </style></head><body><div class="wrap">
-<header><a href="/">KLEOS</a><span>deeds vanish; the record endures</span></header>
+<header><a href="/">KLEOS</a><span>deeds vanish; the record endures</span>
+<span class="src">{{.Source}}</span></header>
 {{.Body}}</div></body></html>`))
 
 var listTmpl = template.Must(template.New("list").Parse(`
@@ -94,17 +96,22 @@ var commitTmpl = template.Must(template.New("commit").Parse(`
 </tbody></table>
 {{end}}`))
 
+// Server renders one Source — your own archive (Local) or a team store
+// (FromStore). The routes are identical either way, which is the point: a
+// /c/<sha> link a teammate pastes into a PR resolves the same way for
+// everyone.
 type Server struct {
-	Root string
+	Source Source
 }
 
 func (s *Server) render(w http.ResponseWriter, status int, title string, body template.HTML) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	_ = pageTmpl.Execute(w, struct {
-		Title string
-		Body  template.HTML
-	}{title, body})
+		Title  string
+		Source string
+		Body   template.HTML
+	}{title, s.Source.Label(), body})
 }
 
 func exec(t *template.Template, data any) (template.HTML, error) {
@@ -124,9 +131,9 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) handleList(w http.ResponseWriter, _ *http.Request) {
-	idx, err := archive.LoadIndex(s.Root)
+	idx, err := s.Source.Index()
 	if err != nil {
-		s.render(w, http.StatusNotFound, "no index", template.HTML("<p class=\"soft\">no index yet — run kleos index</p>"))
+		s.render(w, http.StatusNotFound, "no index", template.HTML("<p class=\"soft\">no sessions yet — run kleos index (or kleos sync, for a team store)</p>"))
 		return
 	}
 	type row struct {
@@ -152,21 +159,17 @@ func (s *Server) handleList(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	m, err := archive.LoadManifest(s.Root, id)
+	m, err := s.Source.Manifest(id)
 	if err != nil {
 		s.render(w, http.StatusNotFound, "not found", template.HTML("<p>unknown session</p>"))
 		return
 	}
-	if m.Source.Path == "" {
-		s.render(w, http.StatusNotFound, "unavailable", template.HTML("<p>original transcript is not on this machine</p>"))
-		return
-	}
-	if _, err := os.Stat(m.Source.Path); err != nil {
-		s.render(w, http.StatusNotFound, "unavailable", template.HTML("<p>original transcript is not on this machine</p>"))
-		return
-	}
 	includeTools := r.URL.Query().Get("tools") == "1"
-	events, _, err := transcript.Read(m.Source.Path)
+	events, err := s.Source.Events(id)
+	if errors.Is(err, ErrUnavailable) {
+		s.render(w, http.StatusNotFound, "unavailable", template.HTML("<p>this conversation is not available here — it lives on the machine that produced it, or has not been synced</p>"))
+		return
+	}
 	if err != nil {
 		s.render(w, http.StatusInternalServerError, "error", template.HTML("<p>could not read transcript</p>"))
 		return
@@ -206,7 +209,7 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request) {
-	idx, err := archive.LoadIndex(s.Root)
+	idx, err := s.Source.Index()
 	if err != nil {
 		s.render(w, http.StatusNotFound, "no index", template.HTML("<p>no index yet</p>"))
 		return

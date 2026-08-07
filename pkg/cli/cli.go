@@ -33,7 +33,9 @@ Usage:
   kleos show <session|sha> [--timeline] [--tools]
                               show sessions; --timeline renders the conversation
   kleos watch                 resident mode: auto index+redact+sync on changes
-  kleos serve [--port <n>]    local web viewer (list, timeline, /c/<sha> links)
+  kleos serve [--port <n>] [--store [url]]
+                              web viewer (list, timeline, /c/<sha> links);
+                              --store serves the team store instead of the local archive
   kleos redact [--audit]      create shareable redacted copies; --audit checks residue
   kleos sync [--dry-run]      upload redacted+manifest to the team store (fail-closed)
   kleos help                  show this help
@@ -267,10 +269,38 @@ func runServe(args []string) error {
 	if i := slices.Index(args, "--port"); i != -1 && i+1 < len(args) {
 		port = args[i+1]
 	}
-	server := &viewer.Server{Root: archive.DefaultRoot()}
-	fmt.Println("kleos viewer at http://127.0.0.1:" + port)
+	source, err := serveSource(args)
+	if err != nil {
+		return err
+	}
+	server := &viewer.Server{Source: source}
+	fmt.Println("kleos viewer at http://127.0.0.1:" + port + " — serving " + source.Label())
 	fmt.Println("deep links: /s/<session>  /c/<commit-sha>")
 	return http.ListenAndServe("127.0.0.1:"+port, server.Handler()) //nolint:gosec // local-only viewer
+}
+
+// serveSource picks the archive to render: the local one by default, or a
+// team store with `--store` (bare: the configured store; with a url: that
+// one). Serving a store is how a teammate opens someone else's session.
+func serveSource(args []string) (viewer.Source, error) {
+	i := slices.Index(args, "--store")
+	if i == -1 {
+		return viewer.Local(archive.DefaultRoot()), nil
+	}
+	storeURL := ""
+	if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+		storeURL = args[i+1]
+	} else {
+		storeURL = syncer.LoadConfig().Store
+	}
+	if storeURL == "" {
+		return nil, fmt.Errorf("no team store configured — pass `kleos serve --store <url>` or set one with `kleos init --store <url>`")
+	}
+	store, err := syncer.NewStore(storeURL)
+	if err != nil {
+		return nil, err
+	}
+	return viewer.FromStore(store, storeURL), nil
 }
 
 func runWatch() error {

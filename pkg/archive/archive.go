@@ -205,34 +205,7 @@ func IndexTranscripts(opts IndexOptions) (*Index, IndexStats, error) {
 			continue
 		}
 
-		confirmed, inferred := 0, 0
-		for _, c := range m.Commits {
-			if join.IsConfirmed(c) {
-				confirmed++
-			} else {
-				inferred++
-			}
-			entry := idx.Commits[c.Sha]
-			if !slices.Contains(entry.Sessions, sessionID) {
-				entry.Sessions = append(entry.Sessions, sessionID)
-			}
-			if c.Repo != "" {
-				entry.Repo = c.Repo
-			}
-			entry.Confirmed = entry.Confirmed || join.IsConfirmed(c)
-			idx.Commits[c.Sha] = entry
-		}
-		idx.Sessions[sessionID] = SessionRow{
-			MtimeMs:         mtimeMs,
-			Title:           m.Title,
-			Repo:            m.Repo.CanonicalID,
-			Branches:        m.Branches,
-			TimeRange:       m.TimeRange,
-			Commits:         confirmed,
-			InferredCommits: inferred,
-			PRs:             len(m.PRs),
-			HumanPrompts:    m.Counts.HumanPrompts,
-		}
+		confirmed, inferred := idx.Add(sessionID, mtimeMs, &m)
 		stats.Commits += confirmed
 		stats.Inferred += inferred
 		stats.Indexed++
@@ -244,6 +217,60 @@ func IndexTranscripts(opts IndexOptions) (*Index, IndexStats, error) {
 		return idx, stats, err
 	}
 	return idx, stats, nil
+}
+
+// Add folds one manifest into the index: the session row plus the commit
+// reverse map with evidence grading. It is the single place that turns a
+// manifest into index rows, whether the manifest was just built from a local
+// transcript or fetched from the team store.
+func (idx *Index) Add(sessionID string, mtimeMs float64, m *manifest.Manifest) (confirmed, inferred int) {
+	for _, c := range m.Commits {
+		if join.IsConfirmed(c) {
+			confirmed++
+		} else {
+			inferred++
+		}
+		entry := idx.Commits[c.Sha]
+		if !slices.Contains(entry.Sessions, sessionID) {
+			entry.Sessions = append(entry.Sessions, sessionID)
+		}
+		if c.Repo != "" {
+			entry.Repo = c.Repo
+		}
+		entry.Confirmed = entry.Confirmed || join.IsConfirmed(c)
+		idx.Commits[c.Sha] = entry
+	}
+	idx.Sessions[sessionID] = SessionRow{
+		MtimeMs:         mtimeMs,
+		Title:           m.Title,
+		Repo:            m.Repo.CanonicalID,
+		Branches:        m.Branches,
+		TimeRange:       m.TimeRange,
+		Commits:         confirmed,
+		InferredCommits: inferred,
+		PRs:             len(m.PRs),
+		HumanPrompts:    m.Counts.HumanPrompts,
+	}
+	return confirmed, inferred
+}
+
+// IndexFromManifests aggregates manifests that were not produced here — the
+// shared copies in a team store carry no index.json, so a reader rebuilds one
+// in memory.
+func IndexFromManifests(manifests map[string]*manifest.Manifest) *Index {
+	idx := newIndex()
+	ids := make([]string, 0, len(manifests))
+	for id := range manifests {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids) // deterministic commit-entry session order
+	for _, id := range ids {
+		if m := manifests[id]; m != nil {
+			idx.Add(id, 0, m)
+		}
+	}
+	idx.GeneratedAt = time.Now().UTC().Format(time.RFC3339)
+	return idx
 }
 
 type Found struct {
