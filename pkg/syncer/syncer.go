@@ -46,8 +46,8 @@ func SaveConfig(cfg Config) error {
 }
 
 // Store is the StoreBackend port (spec 6-3). The file:// backend covers a
-// mounted shared folder or NAS; S3-compatible storage is the next
-// implementation of this same port.
+// mounted shared folder or NAS; the s3:// backend (s3.go) covers self-hosted
+// S3-compatible object storage, which is the MVP team store.
 type Store interface {
 	Upload(relPath, sourcePath string) error
 	UploadData(relPath string, data []byte) error
@@ -87,7 +87,10 @@ func NewStore(storeURL string) (Store, error) {
 	if root, ok := strings.CutPrefix(storeURL, "file://"); ok {
 		return fileStore{root: root}, nil
 	}
-	return nil, fmt.Errorf("unsupported store url %q — only file:// is implemented", storeURL)
+	if strings.HasPrefix(storeURL, "s3://") {
+		return newS3Store(storeURL)
+	}
+	return nil, fmt.Errorf("unsupported store url %q — file:// and s3:// are implemented", storeURL)
 }
 
 type Eligibility struct {

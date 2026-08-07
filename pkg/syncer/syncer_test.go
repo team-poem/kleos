@@ -108,7 +108,7 @@ func TestDryRunUploadsNothing(t *testing.T) {
 }
 
 func TestNewStoreRejectsUnknownSchemes(t *testing.T) {
-	if _, err := NewStore("s3://bucket/prefix"); err == nil || !strings.Contains(err.Error(), "file://") {
+	if _, err := NewStore("gs://bucket/prefix"); err == nil || !strings.Contains(err.Error(), "file://") {
 		t.Fatalf("err = %v", err)
 	}
 }
