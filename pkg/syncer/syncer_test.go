@@ -1,8 +1,10 @@
 package syncer
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -122,5 +124,37 @@ func TestSharedManifestMasksHomePaths(t *testing.T) {
 	text := string(shared)
 	if strings.Contains(text, "/home/u") || !strings.Contains(text, "~/repo") {
 		t.Fatalf("shared manifest leaks paths: %s", text)
+	}
+}
+
+func TestFileStoreReadsBack(t *testing.T) {
+	root := t.TempDir()
+	store, err := NewStore("file://" + root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UploadData("sessions/s1/manifest.json", []byte(`{"title":"x"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UploadData("sessions/s2/redacted.jsonl", []byte("{}\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := store.Get("sessions/s1/manifest.json")
+	if err != nil || string(data) != `{"title":"x"}` {
+		t.Fatalf("get = %q, %v", data, err)
+	}
+
+	keys, err := store.List("sessions/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"sessions/s1/manifest.json", "sessions/s2/redacted.jsonl"}
+	if !slices.Equal(keys, want) {
+		t.Errorf("list = %v, want %v", keys, want)
+	}
+
+	if _, err := store.Get("sessions/nope/manifest.json"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing object err = %v, want ErrNotFound", err)
 	}
 }

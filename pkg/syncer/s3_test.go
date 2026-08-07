@@ -1,11 +1,16 @@
 package syncer
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -267,5 +272,128 @@ func TestCredentialsFromSharedFile(t *testing.T) {
 	}
 	if creds.AccessKeyID != "AKIDTEAM" || creds.SecretAccessKey != "SECRETTEAM" {
 		t.Errorf("got %+v, want the team profile", creds)
+	}
+}
+
+// objectStoreServer is a minimal S3-compatible responder: enough of
+// GetObject and ListObjectsV2 to exercise the read half of the port.
+func objectStoreServer(t *testing.T, objects map[string]string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 Credential=") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if r.URL.Query().Get("list-type") == "2" {
+			writeListing(w, objects, r.URL.Query())
+			return
+		}
+		body, ok := objects[strings.TrimPrefix(r.URL.Path, "/team-archive/")]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("<Error><Code>NoSuchKey</Code></Error>"))
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// writeListing pages one key at a time so the continuation-token path is
+// exercised by every listing of more than one object.
+func writeListing(w http.ResponseWriter, objects map[string]string, query url.Values) {
+	var keys []string
+	for key := range objects {
+		if strings.HasPrefix(key, query.Get("prefix")) {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	start := 0
+	if token := query.Get("continuation-token"); token != "" {
+		start = sort.SearchStrings(keys, token)
+	}
+	var body strings.Builder
+	body.WriteString(`<?xml version="1.0"?><ListBucketResult>`)
+	if start < len(keys) {
+		fmt.Fprintf(&body, "<Contents><Key>%s</Key><Size>1</Size></Contents>", keys[start])
+	}
+	if start+1 < len(keys) {
+		fmt.Fprintf(&body, "<IsTruncated>true</IsTruncated><NextContinuationToken>%s</NextContinuationToken>", keys[start+1])
+	} else {
+		body.WriteString("<IsTruncated>false</IsTruncated>")
+	}
+	body.WriteString(`</ListBucketResult>`)
+	w.Header().Set("Content-Type", "application/xml")
+	_, _ = w.Write([]byte(body.String()))
+}
+
+func TestS3StoreGetsObjects(t *testing.T) {
+	staticCreds(t)
+	server := objectStoreServer(t, map[string]string{
+		"kleos/sessions/s1/manifest.json": `{"title":"a shared session"}`,
+	})
+	store, err := newS3Store("s3://team-archive/kleos?endpoint=" + server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := store.Get("sessions/s1/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != `{"title":"a shared session"}` {
+		t.Errorf("body = %s", data)
+	}
+	if _, err := store.Get("sessions/gone/manifest.json"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing object err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestS3StoreListsEveryPageAndStripsThePrefix(t *testing.T) {
+	staticCreds(t)
+	objects := map[string]string{
+		"kleos/sessions/s1/manifest.json":  "{}",
+		"kleos/sessions/s1/redacted.jsonl": "{}",
+		"kleos/sessions/s2/manifest.json":  "{}",
+		"kleos/notes.txt":                  "ignored by prefix",
+	}
+	server := objectStoreServer(t, objects)
+	store, err := newS3Store("s3://team-archive/kleos?endpoint=" + server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := store.List("sessions/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"sessions/s1/manifest.json",
+		"sessions/s1/redacted.jsonl",
+		"sessions/s2/manifest.json",
+	}
+	if !slices.Equal(keys, want) {
+		t.Errorf("list = %v, want %v", keys, want)
+	}
+}
+
+func TestS3StoreRoundTripsThroughTheStore(t *testing.T) {
+	staticCreds(t)
+	objects := map[string]string{}
+	server := objectStoreServer(t, objects)
+	store, err := newS3Store("s3://team-archive?endpoint=" + server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fake keeps uploads out of its map, so a round trip is only possible
+	// through what List/Get report: seed the object, then read it back.
+	objects["sessions/s1/redacted.jsonl"] = "{\"type\":\"user\"}\n"
+	keys, err := store.List("sessions/")
+	if err != nil || !slices.Equal(keys, []string{"sessions/s1/redacted.jsonl"}) {
+		t.Fatalf("list = %v, %v", keys, err)
+	}
+	data, err := store.Get(keys[0])
+	if err != nil || string(data) != "{\"type\":\"user\"}\n" {
+		t.Fatalf("get = %q, %v", data, err)
 	}
 }

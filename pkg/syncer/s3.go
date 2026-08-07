@@ -8,6 +8,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/xml"
 	"fmt"
 	"io"
 	"net/http"
@@ -164,33 +165,129 @@ func (s *s3Store) Upload(relPath, sourcePath string) error {
 }
 
 func (s *s3Store) UploadData(relPath string, data []byte) error {
+	key := s.key(relPath)
+	response, err := s.do(http.MethodPut, key, nil, data)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		return storeError("upload "+key, response)
+	}
+	_, _ = io.Copy(io.Discard, response.Body)
+	return nil
+}
+
+func (s *s3Store) Get(relPath string) ([]byte, error) {
+	key := s.key(relPath)
+	response, err := s.do(http.MethodGet, key, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%s: %w", relPath, ErrNotFound)
+	}
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		return nil, storeError("get "+key, response)
+	}
+	return io.ReadAll(response.Body)
+}
+
+// listObjectsResult is the ListObjectsV2 response, kept to the fields we act
+// on — the rest of the document passes by untouched.
+type listObjectsResult struct {
+	Contents []struct {
+		Key string `xml:"Key"`
+	} `xml:"Contents"`
+	IsTruncated           bool   `xml:"IsTruncated"`
+	NextContinuationToken string `xml:"NextContinuationToken"`
+}
+
+// List pages through ListObjectsV2 and returns store-relative keys, so
+// callers never see the bucket prefix.
+func (s *s3Store) List(prefix string) ([]string, error) {
+	var keys []string
+	token := ""
+	for page := 0; page < maxListPages; page++ {
+		query := url.Values{"list-type": {"2"}, "prefix": {s.key(prefix)}, "max-keys": {"1000"}}
+		if token != "" {
+			query.Set("continuation-token", token)
+		}
+		response, err := s.do(http.MethodGet, "", query, nil)
+		if err != nil {
+			return nil, err
+		}
+		body, readErr := io.ReadAll(response.Body)
+		response.Body.Close()
+		if readErr != nil {
+			return nil, readErr
+		}
+		if response.StatusCode < 200 || response.StatusCode > 299 {
+			return nil, fmt.Errorf("list %s: store returned %s %s", prefix, response.Status, oneLine(string(body)))
+		}
+		var result listObjectsResult
+		if err := xml.Unmarshal(body, &result); err != nil {
+			return nil, fmt.Errorf("list %s: unreadable response from the store: %w", prefix, err)
+		}
+		for _, object := range result.Contents {
+			keys = append(keys, s.relative(object.Key))
+		}
+		if !result.IsTruncated || result.NextContinuationToken == "" {
+			break
+		}
+		token = result.NextContinuationToken
+	}
+	sort.Strings(keys)
+	return keys, nil
+}
+
+const maxListPages = 1000 // a bucket that never stops paging is a bug, not a big bucket
+
+func (s *s3Store) key(relPath string) string {
 	key := strings.TrimPrefix(relPath, "/")
 	if s.prefix != "" {
 		key = s.prefix + "/" + key
 	}
+	return key
+}
+
+func (s *s3Store) relative(key string) string {
+	if s.prefix == "" {
+		return key
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(key, s.prefix), "/")
+}
+
+// do signs and sends one request. The body is held in memory because SigV4
+// needs its hash before the first byte goes out.
+func (s *s3Store) do(method, key string, query url.Values, body []byte) (*http.Response, error) {
 	endpoint, host := s.requestURL(key)
-	request, err := http.NewRequest(http.MethodPut, endpoint, bytes.NewReader(data))
+	if len(query) > 0 {
+		endpoint += "?" + query.Encode()
+	}
+	request, err := http.NewRequest(method, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	request.Host = host
-	request.ContentLength = int64(len(data))
-	request.Header.Set("Content-Type", contentType(relPath))
-	payloadHash := hexSHA256(data)
+	request.ContentLength = int64(len(body))
+	if method == http.MethodPut {
+		request.Header.Set("Content-Type", contentType(key))
+	}
+	payloadHash := hexSHA256(body)
 	request.Header.Set("X-Amz-Content-Sha256", payloadHash)
 	signV4(request, payloadHash, s.creds, s.region, s3Service, s.now())
-
 	response, err := s.client.Do(request)
 	if err != nil {
-		return fmt.Errorf("upload %s: %w", key, err)
+		return nil, fmt.Errorf("%s %s: %w", strings.ToLower(method), key, err)
 	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode > 299 {
-		body, _ := io.ReadAll(io.LimitReader(response.Body, 512))
-		return fmt.Errorf("upload %s: store returned %s %s", key, response.Status, oneLine(string(body)))
-	}
-	_, _ = io.Copy(io.Discard, response.Body)
-	return nil
+	return response, nil
+}
+
+func storeError(what string, response *http.Response) error {
+	body, _ := io.ReadAll(io.LimitReader(response.Body, 512))
+	return fmt.Errorf("%s: store returned %s %s", what, response.Status, oneLine(string(body)))
 }
 
 // requestURL returns the absolute URL and the Host header to sign. Virtual
