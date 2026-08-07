@@ -37,6 +37,12 @@ Usage:
   kleos redact [--audit]      create shareable redacted copies; --audit checks residue
   kleos sync [--dry-run]      upload redacted+manifest to the team store (fail-closed)
   kleos help                  show this help
+
+Team store urls:
+  file:///path/to/store
+  s3://<bucket>[/<prefix>][?region=&endpoint=&pathStyle=]
+    credentials come from AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY or
+    ~/.aws/credentials (AWS_PROFILE); endpoint= points at MinIO, R2, Ceph…
 `
 
 func Execute(args []string) error {
@@ -230,7 +236,7 @@ func runRedact(args []string) error {
 func runSync(args []string) error {
 	cfg := syncer.LoadConfig()
 	if cfg.Store == "" {
-		return fmt.Errorf("no team store configured — run `kleos init --store file:///path/to/store`")
+		return fmt.Errorf("no team store configured — run `kleos init --store file:///path/to/store` or `--store s3://<bucket>/<prefix>`")
 	}
 	store, err := syncer.NewStore(cfg.Store)
 	if err != nil {

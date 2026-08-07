@@ -47,6 +47,23 @@ go install github.com/team-poem/kleos@latest
 
 Single static binary, standard library only. Go >= 1.25 to build.
 
+## Team store
+
+`kleos sync` uploads only `redacted.jsonl` + a path-masked `manifest.json`, and
+refuses to upload anything it cannot prove was redacted with the current rules.
+Two backends:
+
+```
+kleos init --store file:///Volumes/team/kleos-archive
+kleos init --store 's3://team-archive/kleos?region=ap-northeast-2'
+```
+
+The S3 backend speaks plain SigV4 against any S3-compatible store — add
+`?endpoint=https://minio.internal:9000` for MinIO, R2 or Ceph (path style is
+assumed there; `&pathStyle=false` switches to virtual-host style). Credentials
+come from `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` or a `~/.aws/credentials`
+profile (`AWS_PROFILE`) — kleos never stores them itself.
+
 ## Roadmap
 
 - **M1 indexer** ✅ retroactive indexing, manifest + triple-evidence commit join
@@ -55,7 +72,7 @@ Single static binary, standard library only. Go >= 1.25 to build.
   session list, timeline, `/c/<sha>` deep links)
 - **M3 redaction + sync** ✅ pattern/source/PII redaction with audit gate,
   fail-closed `kleos sync` to a self-hosted store
-- **M4 team pilot** — PR deep links in comments, teammate onboarding, S3 backend,
-  `kleos watch`
+- **M4 team pilot** — S3-compatible team store ✅, `kleos watch` ✅; PR deep
+  links in comments and teammate onboarding still open
 
 Spec: [`spec/kleos-mvp-spec.html`](spec/kleos-mvp-spec.html) · PRD: [`spec/prd.md`](spec/prd.md) · Dev log: [`spec/history.md`](spec/history.md)

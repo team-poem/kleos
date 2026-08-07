@@ -370,3 +370,56 @@ JS MVP는 가설 검증용 1차 구현으로 역할 완료 (git 이력에 보존
 - JS 구현부(cli.js·src·test·package.json) 및 spec/code/node 제거,
   spec/code/go 3편으로 교체. npm 배포 경로는 폐기 — 배포는
   `go install github.com/team-poem/kleos@latest` (brew tap은 M4에서).
+
+## 2026-08-07 — M4: S3 호환 팀 스토어 백엔드
+
+### 목적
+
+M4(팀 파일럿)의 선결 조건. 스펙 6-3이 "StoreBackend 포트, MVP는 S3 호환 오브젝트
+스토리지 1종(셀프호스팅 전제)"으로 못박아 뒀는데 구현은 `file://` 하나뿐이었다.
+팀원 2~3명이 각자 로컬에서 싱크하려면 마운트 공유 폴더가 아닌 실제 오브젝트
+스토어가 필요하다.
+
+### 진행·결정
+
+- `pkg/syncer/s3.go` — 기존 `Store` 포트의 두 번째 구현. **AWS SDK를 쓰지 않고
+  SigV4를 직접 작성**했다. 의존성 0은 이 도구의 성립 조건에 가깝다(감사 가능한
+  단일 바이너리). SDK를 넣으면 트랜지티브 트리가 수십 개 붙는다.
+- URL 문법: `s3://<bucket>[/<prefix>][?region=&endpoint=&pathStyle=]`.
+  `endpoint=`가 "S3 호환"을 실현하는 스위치 — MinIO/R2/Ceph는 같은 서명 요청을
+  받는다. 커스텀 엔드포인트는 path style이 기본(셀프호스팅에 와일드카드 DNS가
+  없는 경우가 대부분), AWS는 virtual-host style.
+- 자격증명은 env(`AWS_ACCESS_KEY_ID`/`SECRET`/`SESSION_TOKEN`) → `~/.aws/credentials`
+  (`AWS_PROFILE`) 순. **kleos는 자격증명을 스스로 저장하지 않는다** — config.json에
+  들어가는 건 스토어 URL뿐. SSO/role provider는 SDK 영역이라 지원하지 않는다.
+- 서명 대상 헤더는 "요청에 이미 붙어 있는 헤더 전부"로 정의해, 호출자가 헤더를
+  세팅하는 것만으로 서명 집합을 통제하게 했다(테스트 벡터 재현이 가능한 이유).
+- 경로는 RFC 3986으로 한 번만 인코딩(S3 규칙). URL을 우리가 인코딩해 만들었으므로
+  서명 시에는 `EscapedPath()`를 그대로 쓴다 — 다시 escape하면 `%`가 이중 인코딩된다.
+- 실패는 fail-closed 유지: 업로드 에러는 `syncer.Run`에서 즉시 상향 전파(부분
+  업로드 후 성공 보고 금지). CLI는 한 줄 에러 + exit 1.
+
+### 검증
+
+- `go vet` 클린, `go test -race ./...` 전 패키지 통과. 신규 케이스 9건:
+  **AWS 공개 테스트 벡터 `get-vanilla` 서명 일치**(구현이 자기 자신이 아니라
+  스펙에 고정된다), 세션 토큰 서명 포함, RFC 3986 이스케이프, URL 파싱 4형태
+  (AWS/커스텀 엔드포인트/강제 path style/virtual-host), httptest 업로드 왕복
+  (경로·바디·payload 해시·Content-Type·Authorization), 403 에러 문구, 스토어
+  실패의 `Run` 전파, `~/.aws/credentials` 프로필 파싱.
+- 기존 `TestNewStoreRejectsUnknownSchemes`가 "s3://는 미지원"을 단언하고 있어
+  `gs://`로 교체(이번 변경으로 전제가 뒤집힌 테스트).
+- 도그푸딩: 스크래치에 가짜 S3 수신 서버를 띄우고 실제 바이너리로
+  `kleos init --store 's3://team-archive/kleos?endpoint=http://127.0.0.1:9099'`
+  → `sync`. **73세션 146객체 0.16초 업로드, 원본 transcript 0건, 공유 manifest
+  홈경로 잔존 0건**, 진행 중이던 라이브 세션 1건은 stale 게이트로 정확히 거부.
+  죽은 엔드포인트·자격증명 부재 두 실패 경로 모두 한 줄 에러 + exit 1 확인.
+  (검증 후 스크래치 스토어는 실제 대화 사본이므로 즉시 삭제, config 원복.)
+
+### 다음으로 이어지는 계약
+
+`kleos serve`는 아직 **로컬 아카이브**만 읽는다. 팀원이 남의 세션을 열려면
+뷰어가 스토어(`s3://`/`file://`)를 읽는 경로가 필요하다 — 읽기 쪽 포트
+(`Store.Get`/`List`)는 미구현이고, PR 커멘트 딥링크(`/pr/<repo>/<n>`)가 가리킬
+호스팅 뷰어도 여기에 의존한다. M4 남은 항목: 뷰어의 스토어 읽기, PR 딥링크
+자동화, 팀원 온보딩 문서.
