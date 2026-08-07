@@ -264,7 +264,7 @@ func (s *s3Store) relative(key string) string {
 func (s *s3Store) do(method, key string, query url.Values, body []byte) (*http.Response, error) {
 	endpoint, host := s.requestURL(key)
 	if len(query) > 0 {
-		endpoint += "?" + query.Encode()
+		endpoint += "?" + encodeQuery(query)
 	}
 	request, err := http.NewRequest(method, endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -392,8 +392,13 @@ func canonicalURI(u *url.URL) string {
 	return escaped
 }
 
-func canonicalQuery(u *url.URL) string {
-	query := u.Query()
+func canonicalQuery(u *url.URL) string { return encodeQuery(u.Query()) }
+
+// encodeQuery is also what builds the query actually sent, rather than
+// url.Values.Encode: Encode writes a space as '+' while SigV4 canonicalises
+// it as %20, and a request whose wire form disagrees with what was signed is
+// rejected.
+func encodeQuery(query url.Values) string {
 	keys := make([]string, 0, len(query))
 	for key := range query {
 		keys = append(keys, key)

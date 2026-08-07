@@ -377,6 +377,30 @@ func TestS3StoreListsEveryPageAndStripsThePrefix(t *testing.T) {
 	}
 }
 
+// The query goes on the wire in the same encoding it was signed in. A
+// continuation token is opaque, so it can carry bytes url.Values.Encode would
+// have written differently ('+' for a space) and broken the signature over.
+func TestEncodeQueryMatchesTheCanonicalForm(t *testing.T) {
+	query := url.Values{
+		"list-type":          {"2"},
+		"continuation-token": {"page two/next+token"},
+	}
+	encoded := encodeQuery(query)
+	if strings.Contains(encoded, "+") {
+		t.Errorf("query encodes a space as '+': %s", encoded)
+	}
+	if !strings.Contains(encoded, "page%20two%2Fnext%2Btoken") {
+		t.Errorf("token not escaped per RFC 3986: %s", encoded)
+	}
+	parsed, err := url.Parse("https://example.com/?" + encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := canonicalQuery(parsed); got != encoded {
+		t.Errorf("signed query %q does not match the sent query %q", got, encoded)
+	}
+}
+
 func TestS3StoreRoundTripsThroughTheStore(t *testing.T) {
 	staticCreds(t)
 	objects := map[string]string{}

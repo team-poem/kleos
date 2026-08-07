@@ -86,7 +86,8 @@ posts the sessions behind the PR, each linking into the viewer:
 
 > **kleos** — agent sessions behind this PR
 >
-> - [why the trailer-only design was dropped](#) — 28 prompts · 2026-08-07
+> - [why the trailer-only design was dropped](#)
+>   28 prompts · 2026-08-07
 >   commits: `4db5188` `ca626e9`
 
 Printing is the default; `--post` publishes through the `gh` cli. The PR page

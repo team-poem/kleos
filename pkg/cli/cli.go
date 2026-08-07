@@ -140,13 +140,7 @@ func runIndex(args []string) error {
 }
 
 func runShow(args []string) error {
-	query := ""
-	for _, a := range args {
-		if !strings.HasPrefix(a, "--") {
-			query = a
-			break
-		}
-	}
+	query := positionalArg(args)
 	if query == "" {
 		return fmt.Errorf("usage: kleos show <session-id|commit-sha|pr-number> [--timeline] [--tools]")
 	}
@@ -291,14 +285,7 @@ const defaultViewerURL = "http://127.0.0.1:4747"
 // never installed kleos. It prints by default: publishing into someone
 // else's pull request happens only when asked with --post.
 func runPRComment(args []string) error {
-	query := ""
-	for _, a := range args {
-		if !strings.HasPrefix(a, "--") && a != query {
-			query = a
-			break
-		}
-	}
-	ref, ok := prlink.ParseRef(query)
+	ref, ok := prlink.ParseRef(positionalArg(args, "--viewer"))
 	if !ok {
 		return fmt.Errorf("usage: kleos pr-comment <pr-url|org/repo#12|12> [--post] [--viewer <url>]")
 	}
@@ -344,6 +331,9 @@ func runPRComment(args []string) error {
 // postComment shells out to the gh cli, the same way gitx shells out to git:
 // no vendored GitHub client, and the user's existing auth is reused.
 func postComment(ref prlink.Ref, body string) error {
+	if ref.Repo == "" {
+		return fmt.Errorf("--post needs to know the repo — pass the pull request url or org/repo#%s", ref.Number)
+	}
 	if _, err := exec.LookPath("gh"); err != nil {
 		return fmt.Errorf("gh cli not found — copy the comment above, or install gh to use --post")
 	}
@@ -355,6 +345,21 @@ func postComment(ref prlink.Ref, body string) error {
 	}
 	fmt.Println("posted to " + ref.Slug() + "#" + ref.Number)
 	return nil
+}
+
+// positionalArg returns the first argument that is not a flag or a flag's
+// value. valueFlags names the flags that consume the argument after them, so
+// `pr-comment --viewer https://k 159` still reads 159 as the pull request.
+func positionalArg(args []string, valueFlags ...string) string {
+	for i := 0; i < len(args); i++ {
+		if !strings.HasPrefix(args[i], "--") {
+			return args[i]
+		}
+		if slices.Contains(valueFlags, args[i]) {
+			i++
+		}
+	}
+	return ""
 }
 
 func flagValue(args []string, name string) string {
