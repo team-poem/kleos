@@ -7,14 +7,17 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/team-poem/kleos/pkg/archive"
 	"github.com/team-poem/kleos/pkg/gitx"
+	"github.com/team-poem/kleos/pkg/prlink"
 	"github.com/team-poem/kleos/pkg/redact"
 	"github.com/team-poem/kleos/pkg/syncer"
 	"github.com/team-poem/kleos/pkg/timeline"
@@ -28,9 +31,11 @@ const version = "0.2.0"
 const help = `kleos — agent session provenance. Deeds vanish; the record endures.
 
 Usage:
-  kleos init [--store <url>]  create the local archive; set team store; install git hook
+  kleos init [--store <url>] [--viewer <url>]
+                              create the local archive; set team store and viewer url;
+                              install the git hook
   kleos index [--all]         index Claude Code transcripts (--all: full rescan)
-  kleos show <session|sha> [--timeline] [--tools]
+  kleos show <session|sha|pr> [--timeline] [--tools]
                               show sessions; --timeline renders the conversation
   kleos watch                 resident mode: auto index+redact+sync on changes
   kleos serve [--port <n>] [--store [url]]
@@ -38,6 +43,9 @@ Usage:
                               --store serves the team store instead of the local archive
   kleos redact [--audit]      create shareable redacted copies; --audit checks residue
   kleos sync [--dry-run]      upload redacted+manifest to the team store (fail-closed)
+  kleos pr-comment <pr> [--post] [--viewer <url>]
+                              render the PR comment with deep links to the sessions
+                              behind it; --post publishes it with the gh cli
   kleos help                  show this help
 
 Team store urls:
@@ -74,6 +82,8 @@ func Execute(args []string) error {
 		return runServe(args)
 	case "watch":
 		return runWatch()
+	case "pr-comment":
+		return runPRComment(args)
 	default:
 		return fmt.Errorf("unknown command %q — try `kleos help`", command)
 	}
@@ -96,6 +106,14 @@ func runInit(args []string) error {
 			return err
 		}
 		fmt.Println("team store set: " + storeURL)
+	}
+	if i := slices.Index(args, "--viewer"); i != -1 && i+1 < len(args) {
+		cfg := syncer.LoadConfig()
+		cfg.Viewer = strings.TrimSuffix(args[i+1], "/")
+		if err := syncer.SaveConfig(cfg); err != nil {
+			return err
+		}
+		fmt.Println("viewer url set: " + cfg.Viewer)
 	}
 	cwd, err := os.Getwd()
 	if err == nil {
@@ -130,7 +148,7 @@ func runShow(args []string) error {
 		}
 	}
 	if query == "" {
-		return fmt.Errorf("usage: kleos show <session-id|commit-sha> [--timeline] [--tools]")
+		return fmt.Errorf("usage: kleos show <session-id|commit-sha|pr-number> [--timeline] [--tools]")
 	}
 	root := archive.DefaultRoot()
 	idx, err := archive.LoadIndex(root)
@@ -140,6 +158,9 @@ func runShow(args []string) error {
 	found := idx.Find(query)
 	if found.Kind == "none" {
 		return fmt.Errorf("nothing matches %q", query)
+	}
+	if found.Kind == "pr" {
+		fmt.Println("pull request " + strings.Join(found.PRs, ", ") + " was produced by:")
 	}
 	if found.Kind == "commit" {
 		labels := make([]string, len(found.Shas))
@@ -262,6 +283,94 @@ func runSync(args []string) error {
 		fmt.Printf("skipped %d: %s\n", n, reason)
 	}
 	return nil
+}
+
+const defaultViewerURL = "http://127.0.0.1:4747"
+
+// runPRComment renders the comment that carries the record to people who
+// never installed kleos. It prints by default: publishing into someone
+// else's pull request happens only when asked with --post.
+func runPRComment(args []string) error {
+	query := ""
+	for _, a := range args {
+		if !strings.HasPrefix(a, "--") && a != query {
+			query = a
+			break
+		}
+	}
+	ref, ok := prlink.ParseRef(query)
+	if !ok {
+		return fmt.Errorf("usage: kleos pr-comment <pr-url|org/repo#12|12> [--post] [--viewer <url>]")
+	}
+	idx, err := archive.LoadIndex(archive.DefaultRoot())
+	if err != nil {
+		return fmt.Errorf("no index yet — run `kleos index` first")
+	}
+	found := idx.FindPR(ref)
+	if found.Kind != "pr" {
+		return fmt.Errorf("no indexed session links to %s — is the PR in the session's pr-link evidence?", ref.Key())
+	}
+	// The index key carries the repo the evidence actually named, which a
+	// bare number on the command line does not.
+	if resolved, ok := prlink.ParseRef(strings.Replace(found.PRs[0], "#", "/pull/", 1)); ok {
+		ref = resolved
+	}
+
+	viewerURL := firstNonEmpty(flagValue(args, "--viewer"), syncer.LoadConfig().Viewer, defaultViewerURL)
+	sessions := make([]prlink.Session, 0, len(found.SessionIDs))
+	for _, id := range found.SessionIDs {
+		row := idx.Sessions[id]
+		var shas []string
+		for sha, entry := range idx.Commits {
+			if entry.Confirmed && slices.Contains(entry.Sessions, id) {
+				shas = append(shas, sha)
+			}
+		}
+		sort.Strings(shas)
+		sessions = append(sessions, prlink.Session{
+			ID: id, Title: row.Title, Prompts: row.HumanPrompts,
+			Commits: shas, Date: shorten(row.TimeRange[0], 10), Inferred: row.InferredCommits,
+		})
+	}
+	body := prlink.Comment(viewerURL, ref, sessions)
+	fmt.Print(body)
+	if !slices.Contains(args, "--post") {
+		fmt.Fprintln(os.Stderr, "\n(not posted — add --post to publish it with `gh`)")
+		return nil
+	}
+	return postComment(ref, body)
+}
+
+// postComment shells out to the gh cli, the same way gitx shells out to git:
+// no vendored GitHub client, and the user's existing auth is reused.
+func postComment(ref prlink.Ref, body string) error {
+	if _, err := exec.LookPath("gh"); err != nil {
+		return fmt.Errorf("gh cli not found — copy the comment above, or install gh to use --post")
+	}
+	cmd := exec.Command("gh", "pr", "comment", ref.Number, "--repo", ref.Slug(), "--body-file", "-")
+	cmd.Stdin = strings.NewReader(body)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("gh pr comment failed: %w", err)
+	}
+	fmt.Println("posted to " + ref.Slug() + "#" + ref.Number)
+	return nil
+}
+
+func flagValue(args []string, name string) string {
+	if i := slices.Index(args, name); i != -1 && i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+		return args[i+1]
+	}
+	return ""
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func runServe(args []string) error {

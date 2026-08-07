@@ -12,6 +12,7 @@ import (
 
 	"github.com/team-poem/kleos/pkg/archive"
 	"github.com/team-poem/kleos/pkg/join"
+	"github.com/team-poem/kleos/pkg/prlink"
 	"github.com/team-poem/kleos/pkg/timeline"
 )
 
@@ -100,6 +101,18 @@ var commitTmpl = template.Must(template.New("commit").Parse(`
 // (FromStore). The routes are identical either way, which is the point: a
 // /c/<sha> link a teammate pastes into a PR resolves the same way for
 // everyone.
+var prTmpl = template.Must(template.New("pr").Parse(`
+{{range .}}
+<h2 class="mono">{{.Label}}{{if .URL}} <a class="soft" href="{{.URL}}">↗</a>{{end}}</h2>
+<p class="soft">this pull request was produced by:</p>
+<table><tbody>
+{{range .Sessions}}<tr>
+  <td><a href="/s/{{.ID}}"><b>{{if .Title}}{{.Title}}{{else}}{{.ID}}{{end}}</b></a><br>
+      <span class="soft">prompts {{.Prompts}} &middot; {{.Date}}</span></td>
+</tr>{{end}}
+</tbody></table>
+{{end}}`))
+
 type Server struct {
 	Source Source
 }
@@ -127,7 +140,54 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.handleList)
 	mux.HandleFunc("GET /s/{id}", s.handleTimeline)
 	mux.HandleFunc("GET /c/{sha}", s.handleCommit)
+	// spec 6-4: the link that goes into a PR comment.
+	mux.HandleFunc("GET /pr/{owner}/{repo}/{number}", s.handlePR)
+	mux.HandleFunc("GET /pr/{number}", s.handlePR)
 	return mux
+}
+
+func (s *Server) handlePR(w http.ResponseWriter, r *http.Request) {
+	idx, err := s.Source.Index()
+	if err != nil {
+		s.render(w, http.StatusNotFound, "no index", template.HTML("<p>no index yet</p>"))
+		return
+	}
+	ref := prlink.Ref{Number: r.PathValue("number")}
+	if owner := r.PathValue("owner"); owner != "" {
+		ref.Repo = "github.com/" + owner + "/" + r.PathValue("repo")
+	}
+	found := idx.FindPR(ref)
+	if found.Kind != "pr" {
+		s.render(w, http.StatusNotFound, "not found", template.HTML("<p>no indexed session links to this pull request</p>"))
+		return
+	}
+	type session struct {
+		ID, Title, Date string
+		Prompts         int
+	}
+	type block struct {
+		Label, URL string
+		Sessions   []session
+	}
+	var blocks []block
+	for _, key := range found.PRs {
+		entry := idx.PRs[key]
+		b := block{Label: key, URL: entry.URL}
+		for _, id := range entry.Sessions {
+			row := idx.Sessions[id]
+			b.Sessions = append(b.Sessions, session{
+				ID: id, Title: row.Title,
+				Date: shorten(row.TimeRange[0], 10), Prompts: row.HumanPrompts,
+			})
+		}
+		blocks = append(blocks, b)
+	}
+	body, err := exec(prTmpl, blocks)
+	if err != nil {
+		s.render(w, http.StatusInternalServerError, "error", template.HTML("<p>render error</p>"))
+		return
+	}
+	s.render(w, http.StatusOK, "pull request "+ref.Number, body)
 }
 
 func (s *Server) handleList(w http.ResponseWriter, _ *http.Request) {

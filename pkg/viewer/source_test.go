@@ -214,3 +214,44 @@ func TestLocalSourceReportsMissingOriginal(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", status, body)
 	}
 }
+
+func TestPRRouteResolvesTheDeepLink(t *testing.T) {
+	store := fixtureStore(t)
+	// Same shape the indexer sees: pr-link evidence on the manifest.
+	data, _ := store.Get("sessions/s1/manifest.json")
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["prs"] = []any{map[string]any{"number": float64(159), "url": "https://github.com/team-poem/kleos/pull/159"}}
+	patched, _ := json.Marshal(m)
+	store.put("sessions/s1/manifest.json", patched)
+
+	server := &Server{Source: FromStore(store, "team")}
+
+	status, body := get(t, server, "/pr/team-poem/kleos/159")
+	if status != 200 {
+		t.Fatalf("status = %d", status)
+	}
+	if !strings.Contains(body, "/s/s1") {
+		t.Error("pr page does not link the session that produced it")
+	}
+	if strings.Contains(body, "<img src=x") || !strings.Contains(body, "&lt;img") {
+		t.Error("session title is not escaped on the pr page")
+	}
+	if !strings.Contains(body, "https://github.com/team-poem/kleos/pull/159") {
+		t.Error("link back to the pull request is missing")
+	}
+
+	// The short form works too — that is what a bare `#159` renders to.
+	if status, _ := get(t, server, "/pr/159"); status != 200 {
+		t.Errorf("short form status = %d", status)
+	}
+	// Another repo's PR 159 is not this one.
+	if status, _ := get(t, server, "/pr/other/repo/159"); status != 404 {
+		t.Errorf("cross-repo status = %d, want 404", status)
+	}
+	if status, _ := get(t, server, "/pr/team-poem/kleos/999"); status != 404 {
+		t.Errorf("unknown pr status = %d, want 404", status)
+	}
+}

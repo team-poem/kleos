@@ -26,6 +26,9 @@ func ConfigPath() string {
 
 type Config struct {
 	Store string `json:"store,omitempty"`
+	// Viewer is the base url teammates open — the local viewer by default,
+	// or wherever the team hosts one. PR comment links are built from it.
+	Viewer string `json:"viewer,omitempty"`
 }
 
 func LoadConfig() Config {
