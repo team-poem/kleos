@@ -68,15 +68,21 @@ func (e Event) IsHumanPrompt() bool {
 }
 
 // Read parses a transcript file. Bad lines are counted, not returned as
-// errors. Lines can be many megabytes (embedded images), hence ReadString.
+// errors.
 func Read(path string) (events []Event, badLines int, err error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer f.Close()
+	return ReadFrom(f)
+}
 
-	r := bufio.NewReaderSize(f, 1<<20)
+// ReadFrom parses transcript JSONL from any reader — a local file, or a
+// redacted copy fetched from the team store. Lines can be many megabytes
+// (embedded images), hence ReadString over a large buffer.
+func ReadFrom(reader io.Reader) (events []Event, badLines int, err error) {
+	r := bufio.NewReaderSize(reader, 1<<20)
 	for {
 		line, readErr := r.ReadString('\n')
 		trimmed := strings.TrimSpace(line)

@@ -6,7 +6,9 @@ package syncer
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -24,6 +26,9 @@ func ConfigPath() string {
 
 type Config struct {
 	Store string `json:"store,omitempty"`
+	// Viewer is the base url teammates open — the local viewer by default,
+	// or wherever the team hosts one. PR comment links are built from it.
+	Viewer string `json:"viewer,omitempty"`
 }
 
 func LoadConfig() Config {
@@ -45,12 +50,24 @@ func SaveConfig(cfg Config) error {
 	return os.WriteFile(ConfigPath(), append(data, '\n'), 0o644)
 }
 
+// ErrNotFound lets a reader tell "this object is not in the store" apart from
+// "the store is broken" — the viewer renders 404 for one and 500 for the
+// other.
+var ErrNotFound = errors.New("not found in store")
+
 // Store is the StoreBackend port (spec 6-3). The file:// backend covers a
-// mounted shared folder or NAS; S3-compatible storage is the next
-// implementation of this same port.
+// mounted shared folder or NAS; the s3:// backend (s3.go) covers self-hosted
+// S3-compatible object storage, which is the MVP team store.
+//
+// The write half is what `kleos sync` uses; the read half is what a viewer
+// serving someone else's sessions uses. Both halves are one port because both
+// backends can do both, and a store you can write but not read is useless to
+// a team.
 type Store interface {
 	Upload(relPath, sourcePath string) error
 	UploadData(relPath string, data []byte) error
+	Get(relPath string) ([]byte, error)
+	List(prefix string) ([]string, error)
 }
 
 type fileStore struct{ root string }
@@ -83,11 +100,45 @@ func (s fileStore) UploadData(relPath string, data []byte) error {
 	return os.WriteFile(target, data, 0o644)
 }
 
+func (s fileStore) Get(relPath string) ([]byte, error) {
+	data, err := os.ReadFile(filepath.Join(s.root, filepath.FromSlash(relPath)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%s: %w", relPath, ErrNotFound)
+	}
+	return data, err
+}
+
+func (s fileStore) List(prefix string) ([]string, error) {
+	var keys []string
+	err := filepath.WalkDir(s.root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return nil // an unreadable corner of the store is not a reason to serve nothing
+		}
+		rel, relErr := filepath.Rel(s.root, path)
+		if relErr != nil {
+			return nil
+		}
+		key := filepath.ToSlash(rel)
+		if strings.HasPrefix(key, prefix) {
+			keys = append(keys, key)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(keys)
+	return keys, nil
+}
+
 func NewStore(storeURL string) (Store, error) {
 	if root, ok := strings.CutPrefix(storeURL, "file://"); ok {
 		return fileStore{root: root}, nil
 	}
-	return nil, fmt.Errorf("unsupported store url %q — only file:// is implemented", storeURL)
+	if strings.HasPrefix(storeURL, "s3://") {
+		return newS3Store(storeURL)
+	}
+	return nil, fmt.Errorf("unsupported store url %q — file:// and s3:// are implemented", storeURL)
 }
 
 type Eligibility struct {

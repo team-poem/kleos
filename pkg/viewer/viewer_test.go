@@ -62,7 +62,7 @@ func get(t *testing.T, server *Server, path string) (int, string) {
 }
 
 func TestListEscapesTitles(t *testing.T) {
-	server := &Server{Root: fixtureArchive(t)}
+	server := &Server{Source: Local(fixtureArchive(t))}
 	status, body := get(t, server, "/")
 	if status != 200 {
 		t.Fatalf("status = %d", status)
@@ -76,7 +76,7 @@ func TestListEscapesTitles(t *testing.T) {
 }
 
 func TestTimelineAndCommitRoutes(t *testing.T) {
-	server := &Server{Root: fixtureArchive(t)}
+	server := &Server{Source: Local(fixtureArchive(t))}
 
 	status, body := get(t, server, "/s/s1")
 	if status != 200 || !strings.Contains(body, "find the bug") {
