@@ -58,6 +58,18 @@ kleos init --store file:///Volumes/team/kleos-archive
 kleos init --store 's3://team-archive/kleos?region=ap-northeast-2'
 ```
 
+Then anyone on the team can read it:
+
+```
+kleos serve --store          # the configured store
+kleos serve --store 's3://team-archive/kleos?region=ap-northeast-2'
+```
+
+The viewer serves the same routes over a team store as over your own archive,
+so a `/c/<sha>` link pasted into a PR opens for whoever clicks it. Sessions in
+a store carry no index — it is rebuilt from the shared manifests on the fly —
+and the conversation shown is the redacted copy, never the original.
+
 The S3 backend speaks plain SigV4 against any S3-compatible store — add
 `?endpoint=https://minio.internal:9000` for MinIO, R2 or Ceph (path style is
 assumed there; `&pathStyle=false` switches to virtual-host style). Credentials
@@ -72,7 +84,8 @@ profile (`AWS_PROFILE`) — kleos never stores them itself.
   session list, timeline, `/c/<sha>` deep links)
 - **M3 redaction + sync** ✅ pattern/source/PII redaction with audit gate,
   fail-closed `kleos sync` to a self-hosted store
-- **M4 team pilot** — S3-compatible team store ✅, `kleos watch` ✅; PR deep
-  links in comments and teammate onboarding still open
+- **M4 team pilot** — S3-compatible team store ✅, `kleos watch` ✅,
+  `kleos serve --store` for teammates' sessions ✅; PR deep links in comments
+  and teammate onboarding still open
 
 Spec: [`spec/kleos-mvp-spec.html`](spec/kleos-mvp-spec.html) · PRD: [`spec/prd.md`](spec/prd.md) · Dev log: [`spec/history.md`](spec/history.md)
