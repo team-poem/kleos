@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,38 +92,72 @@ func Execute(args []string) error {
 }
 
 func runInit(args []string) error {
-	root := archive.DefaultRoot()
+	return runInitWith(args, archive.DefaultRoot(), os.Stdout, gitx.InstallHook)
+}
+
+type initOptions struct {
+	storeURL  string
+	viewerURL string
+}
+
+func parseInitArgs(args []string) (initOptions, error) {
+	var opts initOptions
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--store":
+			value, err := requiredFlagValue(args, &i, "init", "--store")
+			if err != nil {
+				return initOptions{}, err
+			}
+			opts.storeURL = value
+		case "--viewer":
+			value, err := requiredFlagValue(args, &i, "init", "--viewer")
+			if err != nil {
+				return initOptions{}, err
+			}
+			opts.viewerURL = value
+		default:
+			return initOptions{}, unexpectedArg("init", args[i])
+		}
+	}
+	return opts, nil
+}
+
+func runInitWith(args []string, root string, stdout io.Writer, installHook func(string) gitx.HookResult) error {
+	opts, err := parseInitArgs(args)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Join(root, "sessions"), 0o755); err != nil {
 		return err
 	}
-	fmt.Println("archive ready at " + root)
-	if i := slices.Index(args, "--store"); i != -1 && i+1 < len(args) {
-		storeURL := args[i+1]
-		if _, err := syncer.NewStore(storeURL); err != nil {
+	fmt.Fprintln(stdout, "archive ready at "+root)
+	if opts.storeURL != "" {
+		if _, err := syncer.NewStore(opts.storeURL); err != nil {
 			return err
 		}
 		cfg := syncer.LoadConfig()
-		cfg.Store = storeURL
+		cfg.Store = opts.storeURL
 		if err := syncer.SaveConfig(cfg); err != nil {
 			return err
 		}
-		fmt.Println("team store set: " + storeURL)
+		fmt.Fprintln(stdout, "team store set: "+opts.storeURL)
 	}
-	if i := slices.Index(args, "--viewer"); i != -1 && i+1 < len(args) {
+	if opts.viewerURL != "" {
 		cfg := syncer.LoadConfig()
-		cfg.Viewer = strings.TrimSuffix(args[i+1], "/")
+		cfg.Viewer = strings.TrimSuffix(opts.viewerURL, "/")
 		if err := syncer.SaveConfig(cfg); err != nil {
 			return err
 		}
-		fmt.Println("viewer url set: " + cfg.Viewer)
+		fmt.Fprintln(stdout, "viewer url set: "+cfg.Viewer)
 	}
 	cwd, err := os.Getwd()
 	if err == nil {
-		switch gitx.InstallHook(cwd) {
+		switch installHook(cwd) {
 		case gitx.HookInstalled:
-			fmt.Println("git hook installed: prepare-commit-msg (Agent-Session trailer)")
+			fmt.Fprintln(stdout, "git hook installed: prepare-commit-msg (Agent-Session trailer)")
 		case gitx.HookForeign:
-			fmt.Println("skipped git hook: a prepare-commit-msg hook from another tool exists")
+			fmt.Fprintln(stdout, "skipped git hook: a prepare-commit-msg hook from another tool exists")
 		}
 	}
 	return nil
@@ -285,10 +321,11 @@ const defaultViewerURL = "http://127.0.0.1:4747"
 // never installed kleos. It prints by default: publishing into someone
 // else's pull request happens only when asked with --post.
 func runPRComment(args []string) error {
-	ref, ok := prlink.ParseRef(positionalArg(args, "--viewer"))
-	if !ok {
-		return fmt.Errorf("usage: kleos pr-comment <pr-url|org/repo#12|12> [--post] [--viewer <url>]")
+	opts, err := parsePRCommentArgs(args)
+	if err != nil {
+		return err
 	}
+	ref := opts.ref
 	idx, err := archive.LoadIndex(archive.DefaultRoot())
 	if err != nil {
 		return fmt.Errorf("no index yet — run `kleos index` first")
@@ -303,7 +340,7 @@ func runPRComment(args []string) error {
 		ref = resolved
 	}
 
-	viewerURL := firstNonEmpty(flagValue(args, "--viewer"), syncer.LoadConfig().Viewer, defaultViewerURL)
+	viewerURL := firstNonEmpty(opts.viewerURL, syncer.LoadConfig().Viewer, defaultViewerURL)
 	sessions := make([]prlink.Session, 0, len(found.SessionIDs))
 	for _, id := range found.SessionIDs {
 		row := idx.Sessions[id]
@@ -321,11 +358,50 @@ func runPRComment(args []string) error {
 	}
 	body := prlink.Comment(viewerURL, ref, sessions)
 	fmt.Print(body)
-	if !slices.Contains(args, "--post") {
+	if !opts.post {
 		fmt.Fprintln(os.Stderr, "\n(not posted — add --post to publish it with `gh`)")
 		return nil
 	}
 	return postComment(ref, body)
+}
+
+type prCommentOptions struct {
+	ref       prlink.Ref
+	post      bool
+	viewerURL string
+}
+
+func parsePRCommentArgs(args []string) (prCommentOptions, error) {
+	var (
+		opts  prCommentOptions
+		query string
+	)
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--post":
+			opts.post = true
+		case "--viewer":
+			value, err := requiredFlagValue(args, &i, "pr-comment", "--viewer")
+			if err != nil {
+				return prCommentOptions{}, err
+			}
+			opts.viewerURL = value
+		default:
+			if strings.HasPrefix(args[i], "-") {
+				return prCommentOptions{}, unexpectedArg("pr-comment", args[i])
+			}
+			if query != "" {
+				return prCommentOptions{}, fmt.Errorf("unexpected argument %q for kleos pr-comment — usage: kleos pr-comment <pr-url|org/repo#12|12> [--post] [--viewer <url>]", args[i])
+			}
+			query = args[i]
+		}
+	}
+	ref, ok := prlink.ParseRef(query)
+	if !ok {
+		return prCommentOptions{}, fmt.Errorf("usage: kleos pr-comment <pr-url|org/repo#12|12> [--post] [--viewer <url>]")
+	}
+	opts.ref = ref
+	return opts, nil
 }
 
 // postComment shells out to the gh cli, the same way gitx shells out to git:
@@ -362,13 +438,6 @@ func positionalArg(args []string, valueFlags ...string) string {
 	return ""
 }
 
-func flagValue(args []string, name string) string {
-	if i := slices.Index(args, name); i != -1 && i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
-		return args[i+1]
-	}
-	return ""
-}
-
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {
 		if v != "" {
@@ -379,32 +448,66 @@ func firstNonEmpty(values ...string) string {
 }
 
 func runServe(args []string) error {
-	port := "4747"
-	if i := slices.Index(args, "--port"); i != -1 && i+1 < len(args) {
-		port = args[i+1]
+	return runServeWith(args, os.Stdout, http.ListenAndServe)
+}
+
+type serveOptions struct {
+	port           string
+	storeRequested bool
+	storeURL       string
+}
+
+func parseServeArgs(args []string) (serveOptions, error) {
+	opts := serveOptions{port: "4747"}
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--port":
+			value, err := requiredFlagValue(args, &i, "serve", "--port")
+			if err != nil {
+				return serveOptions{}, err
+			}
+			port, err := strconv.Atoi(value)
+			if err != nil || port < 1 || port > 65535 {
+				return serveOptions{}, fmt.Errorf("invalid value %q for --port — expected a number from 1 to 65535", value)
+			}
+			opts.port = value
+		case "--store":
+			opts.storeRequested = true
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+				opts.storeURL = args[i]
+			}
+		default:
+			return serveOptions{}, unexpectedArg("serve", args[i])
+		}
 	}
-	source, err := serveSource(args)
+	return opts, nil
+}
+
+func runServeWith(args []string, stdout io.Writer, listenAndServe func(string, http.Handler) error) error {
+	opts, err := parseServeArgs(args)
+	if err != nil {
+		return err
+	}
+	source, err := serveSource(opts)
 	if err != nil {
 		return err
 	}
 	server := &viewer.Server{Source: source}
-	fmt.Println("kleos viewer at http://127.0.0.1:" + port + " — serving " + source.Label())
-	fmt.Println("deep links: /s/<session>  /c/<commit-sha>")
-	return http.ListenAndServe("127.0.0.1:"+port, server.Handler()) //nolint:gosec // local-only viewer
+	fmt.Fprintln(stdout, "kleos viewer at http://127.0.0.1:"+opts.port+" — serving "+source.Label())
+	fmt.Fprintln(stdout, "deep links: /s/<session>  /c/<commit-sha>")
+	return listenAndServe("127.0.0.1:"+opts.port, server.Handler()) //nolint:gosec // local-only viewer
 }
 
 // serveSource picks the archive to render: the local one by default, or a
 // team store with `--store` (bare: the configured store; with a url: that
 // one). Serving a store is how a teammate opens someone else's session.
-func serveSource(args []string) (viewer.Source, error) {
-	i := slices.Index(args, "--store")
-	if i == -1 {
+func serveSource(opts serveOptions) (viewer.Source, error) {
+	if !opts.storeRequested {
 		return viewer.Local(archive.DefaultRoot()), nil
 	}
-	storeURL := ""
-	if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
-		storeURL = args[i+1]
-	} else {
+	storeURL := opts.storeURL
+	if storeURL == "" {
 		storeURL = syncer.LoadConfig().Store
 	}
 	if storeURL == "" {
@@ -415,6 +518,21 @@ func serveSource(args []string) (viewer.Source, error) {
 		return nil, err
 	}
 	return viewer.FromStore(store, storeURL), nil
+}
+
+func requiredFlagValue(args []string, i *int, command, flag string) (string, error) {
+	if *i+1 >= len(args) || strings.HasPrefix(args[*i+1], "-") {
+		return "", fmt.Errorf("missing value for %s in kleos %s — try `kleos help`", flag, command)
+	}
+	*i = *i + 1
+	return args[*i], nil
+}
+
+func unexpectedArg(command, arg string) error {
+	if strings.HasPrefix(arg, "-") {
+		return fmt.Errorf("unknown flag %q for kleos %s — try `kleos help`", arg, command)
+	}
+	return fmt.Errorf("unexpected argument %q for kleos %s — try `kleos help`", arg, command)
 }
 
 func runWatch() error {
