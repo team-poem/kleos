@@ -602,3 +602,40 @@ PR 역참조 필드를 모르는 구조로 다시 써 링크가 사라질 수 �
 writer 충돌 감지는 프로세스를 자동 종료하거나 private archive를 파괴적으로 고치지
 않는다. 운영자는 오류에 적힌 안전한 순서로 단일 업그레이드 writer를 다시 시작해야
 하며, 저장된 index 신호와 합성 회귀 테스트가 이후 필드 추가에도 같은 경계를 지킨다.
+
+## 2026-08-09 — CLI 값 플래그 선행 검증과 합성 실행 seam
+
+### 목적
+
+`init`, `serve`, `pr-comment`의 값 플래그가 값을 빠뜨리거나 알 수 없는 플래그를
+받았을 때 설정 파일, archive, listener, PR 조회·게시 경로에 들어가기 전에 명확한
+사용법 오류를 반환하도록 만들었다. 문서에 있는 정상 명령 동작은 유지해야 했다.
+
+### 진행·결정
+
+- 세 명령에 순수 argument parser를 두고 `--store`, `--viewer`, `--port`의 필수 값을
+  검증했다. 알 수 없는 플래그와 허용되지 않은 위치 인자도 영어 오류로 거부한다.
+- `serve --store`는 값이 없으면 저장된 팀 스토어 설정을 쓰는 기존 문서 계약이므로
+  계속 허용했다. `--port`는 listener 시작 전에 1~65535 범위의 숫자인지 확인한다.
+- `init`에는 합성 archive root, stdout, hook installer를, `serve`에는 stdout과
+  listener를 주입하는 최소 seam을 추가했다. table-driven 테스트는 잘못된 인자에서
+  archive와 hook/listener가 전혀 건드려지지 않고, 정상 합성 실행의 출력과 주소가
+  유지되는지 확인한다.
+- `pr-comment`는 순수 parsing을 archive 조회보다 먼저 끝내며, 테스트는 값 없는
+  `--viewer`가 index 접근 오류보다 먼저 반환되는 것을 확인한다. 실제 코멘트 게시,
+  네트워크 listener, 자격 증명, transcript 또는 사용자 홈 데이터는 사용하지 않았다.
+
+### 검증
+
+- `go test -race ./pkg/cli` 통과(패키지 테스트 1.511초 및 최종 전체 실행 1.509초).
+- `go vet ./...` 통과.
+- `go test -race ./...` 전 패키지 통과.
+- `git diff --check` 통과.
+- 최초 sandbox 내부 targeted 실행은 시스템 Go build cache 접근 제한으로 시작되지
+  않아, 동일 명령을 허용된 로컬 검증 환경에서 다시 실행했다.
+
+### 다음으로 이어지는 계약
+
+새 CLI 플래그는 side effect 코드에서 즉석 검색하지 않고 해당 명령의 parser에서
+먼저 허용 여부와 값을 검증한다. 선택적 값 플래그는 help의 공개 계약과 parser가
+함께 표현해야 하며, 필수 값 플래그 뒤에 다른 플래그가 오면 값으로 소비하지 않는다.
