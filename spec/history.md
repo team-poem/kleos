@@ -570,3 +570,35 @@ M4의 코드 조각은 끝났다. 남은 건 파일럿 실행(2~3명 온보딩 �
 동일 명령을 허용된 로컬 검증 환경에서 다시 실행했다. 향후 file-store 연산을
 추가할 때도 object key는 `resolve`를 먼저 통과해야 하며, 외부 경로 접근을
 허용하는 예외 경로를 만들지 않는다.
+
+## 2026-08-09 — 오래된 watch/index writer 버전 충돌 감지
+
+### 목적
+
+업그레이드 뒤에도 이전 바이너리의 `kleos watch`가 남아 있으면 새 `index.json`의
+PR 역참조 필드를 모르는 구조로 다시 써 링크가 사라질 수 있었다. 새 writer가 이
+상태를 정상 갱신으로 덮어 원인을 숨기기 전에 감지하고 안전한 복구 절차를 안내한다.
+
+### 진행·결정
+
+- schema-v1 index에 선택적인 `writerVersion` 신호를 추가했다. 구형 reader와 신호가
+  없는 기존 index는 계속 읽을 수 있고, 명시적인 `kleos index --all`은 현재 신호로
+  index를 재생성한다.
+- resident watch 경로는 기존 index의 신호가 없거나 현재 바이너리와 다르면 쓰기 전에
+  실패한다. 오류는 모든 watch 중지, 업그레이드, 전체 index 재생성, watch 재시작을
+  순서대로 안내한다.
+- 새 index를 만든 뒤 구형 writer가 `writerVersion`과 PR map을 제거한 상황을 합성
+  회귀 테스트로 만들었다. guard가 오래된 파일을 다시 쓰지 않아 충돌 증거를 숨기지
+  않는 것도 확인했다.
+
+### 검증
+
+- `go test -race ./pkg/archive ./pkg/watcher` 통과.
+- `gofmt`, `go vet ./...`, `go test -race ./...` 통과.
+- 실제 archive, transcript, 자격 증명, 실행 중인 프로세스는 읽거나 변경하지 않았다.
+
+### 다음으로 이어지는 계약
+
+writer 충돌 감지는 프로세스를 자동 종료하거나 private archive를 파괴적으로 고치지
+않는다. 운영자는 오류에 적힌 안전한 순서로 단일 업그레이드 writer를 다시 시작해야
+하며, 저장된 index 신호와 합성 회귀 테스트가 이후 필드 추가에도 같은 경계를 지킨다.

@@ -47,6 +47,9 @@ func (o *Options) fill() {
 // RunCycle performs one pipeline pass.
 func RunCycle(opts Options) (CycleResult, error) {
 	opts.fill()
+	if err := archive.CheckIndexWriterCompatibility(opts.Root); err != nil {
+		return CycleResult{}, err
+	}
 	_, stats, err := archive.IndexTranscripts(archive.IndexOptions{
 		Root:            opts.Root,
 		TranscriptsRoot: opts.TranscriptsRoot,
@@ -109,6 +112,7 @@ func changed(a, b map[string]int64) bool {
 func Watch(ctx context.Context, opts Options) {
 	opts.fill()
 	last := map[string]int64{}
+	lastCompatibilityError := ""
 	ticker := time.NewTicker(opts.Interval)
 	defer ticker.Stop()
 	for {
@@ -117,6 +121,14 @@ func Watch(ctx context.Context, opts Options) {
 			return
 		case <-ticker.C:
 		}
+		if err := archive.CheckIndexWriterCompatibility(opts.Root); err != nil {
+			if err.Error() != lastCompatibilityError {
+				opts.Log("cycle failed: " + err.Error())
+				lastCompatibilityError = err.Error()
+			}
+			continue
+		}
+		lastCompatibilityError = ""
 		current := fingerprint(opts.TranscriptsRoot)
 		if !changed(current, last) {
 			continue
