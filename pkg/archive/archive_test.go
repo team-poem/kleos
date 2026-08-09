@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/team-poem/kleos/pkg/manifest"
@@ -95,8 +96,35 @@ func TestLoadIndexToleratesAnIndexWithoutPRs(t *testing.T) {
 	if idx.PRs == nil {
 		t.Fatal("PRs map is nil — callers would panic on write")
 	}
+	if idx.WriterVersion != 0 {
+		t.Fatalf("legacy writer version = %d, want 0", idx.WriterVersion)
+	}
 	if found := idx.Find("#1"); found.Kind != "none" {
 		t.Errorf("found = %+v", found)
+	}
+}
+
+func TestCheckIndexWriterCompatibility(t *testing.T) {
+	root := t.TempDir()
+	if err := CheckIndexWriterCompatibility(root); err != nil {
+		t.Fatalf("missing index should be safe: %v", err)
+	}
+
+	current := `{"sessions":{},"commits":{},"writerVersion":1,"generatedAt":"x"}`
+	if err := os.WriteFile(filepath.Join(root, "index.json"), []byte(current), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckIndexWriterCompatibility(root); err != nil {
+		t.Fatalf("current writer rejected: %v", err)
+	}
+
+	legacy := `{"sessions":{},"commits":{},"generatedAt":"x"}`
+	if err := os.WriteFile(filepath.Join(root, "index.json"), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := CheckIndexWriterCompatibility(root)
+	if err == nil || !strings.Contains(err.Error(), "kleos index --all") {
+		t.Fatalf("legacy writer error = %v, want recovery command", err)
 	}
 }
 

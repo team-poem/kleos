@@ -102,8 +102,12 @@ the harness writes when a PR is opened from the conversation.
 with `kleos index --all`. Anything added to the index after your archive was
 first built (PR reverse lookup, for one) only appears after a full rescan.
 
-**Links disappear again.** A `kleos watch` from an older binary keeps
-rewriting `index.json` in the old shape. Restart the daemon after upgrading.
+**Links disappear again, or watch reports a missing writer compatibility
+signal.** A `kleos watch` from an older binary can keep rewriting `index.json`
+in the old shape. Stop every running `kleos watch`, upgrade Kleos, run
+`kleos index --all` once with the upgraded binary, then restart `kleos watch`.
+Do not delete or hand-edit the archive: the full index is derived and the
+explicit rebuild restores it from the local manifests and transcripts.
 
 **`kleos sync` skips everything.** Read the reason it prints. "stale rules"
 means the redaction rules moved — run `kleos redact` again. "redacted copy is

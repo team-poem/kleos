@@ -4,6 +4,7 @@ package archive
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,11 @@ import (
 	"github.com/team-poem/kleos/pkg/prlink"
 	"github.com/team-poem/kleos/pkg/transcript"
 )
+
+// IndexWriterVersion is independent from the archive schema version. It lets
+// resident writers detect another, older process that would otherwise rewrite
+// index.json without additive fields introduced by newer binaries.
+const IndexWriterVersion = 1
 
 func DefaultRoot() string {
 	home, _ := os.UserHomeDir()
@@ -57,17 +63,19 @@ type PREntry struct {
 }
 
 type Index struct {
-	Sessions    map[string]SessionRow  `json:"sessions"`
-	Commits     map[string]CommitEntry `json:"commits"`
-	PRs         map[string]PREntry     `json:"prs,omitempty"`
-	GeneratedAt string                 `json:"generatedAt"`
+	Sessions      map[string]SessionRow  `json:"sessions"`
+	Commits       map[string]CommitEntry `json:"commits"`
+	PRs           map[string]PREntry     `json:"prs,omitempty"`
+	WriterVersion int                    `json:"writerVersion,omitempty"`
+	GeneratedAt   string                 `json:"generatedAt"`
 }
 
 func newIndex() *Index {
 	return &Index{
-		Sessions: map[string]SessionRow{},
-		Commits:  map[string]CommitEntry{},
-		PRs:      map[string]PREntry{},
+		Sessions:      map[string]SessionRow{},
+		Commits:       map[string]CommitEntry{},
+		PRs:           map[string]PREntry{},
+		WriterVersion: IndexWriterVersion,
 	}
 }
 
@@ -76,7 +84,11 @@ func LoadIndex(root string) (*Index, error) {
 	if err != nil {
 		return nil, err
 	}
-	idx := newIndex()
+	idx := &Index{
+		Sessions: map[string]SessionRow{},
+		Commits:  map[string]CommitEntry{},
+		PRs:      map[string]PREntry{},
+	}
 	if err := json.Unmarshal(data, idx); err != nil {
 		return nil, err
 	}
@@ -84,6 +96,34 @@ func LoadIndex(root string) (*Index, error) {
 		idx.PRs = map[string]PREntry{} // index written before PR reverse lookup existed
 	}
 	return idx, nil
+}
+
+// CheckIndexWriterCompatibility protects the resident watch path from an
+// older binary that rewrites index.json without fields the current binary
+// owns. A missing index is safe: the current writer will create it. A legacy
+// index remains readable and can be upgraded explicitly with `kleos index
+// --all`, but watch refuses to normalize the evidence of version skew away.
+func CheckIndexWriterCompatibility(root string) error {
+	data, err := os.ReadFile(filepath.Join(root, "index.json"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("check index writer compatibility: %w", err)
+	}
+	var signal struct {
+		WriterVersion int `json:"writerVersion"`
+	}
+	if err := json.Unmarshal(data, &signal); err != nil {
+		return fmt.Errorf("check index writer compatibility: %w", err)
+	}
+	if signal.WriterVersion == IndexWriterVersion {
+		return nil
+	}
+	if signal.WriterVersion == 0 {
+		return fmt.Errorf("index writer compatibility signal is missing; another kleos watch may be running an older binary: stop all kleos watch processes, upgrade kleos, run \"kleos index --all\", then restart \"kleos watch\"")
+	}
+	return fmt.Errorf("index writer version %d is incompatible with this binary (version %d): stop all kleos watch processes, use one upgraded kleos binary to run \"kleos index --all\", then restart \"kleos watch\"", signal.WriterVersion, IndexWriterVersion)
 }
 
 func loadOrEmptyIndex(root string) *Index {
@@ -232,6 +272,7 @@ func IndexTranscripts(opts IndexOptions) (*Index, IndexStats, error) {
 	}
 
 	idx.GeneratedAt = time.Now().UTC().Format(time.RFC3339)
+	idx.WriterVersion = IndexWriterVersion
 	if err := writeJSON(filepath.Join(opts.Root, "index.json"), idx); err != nil {
 		return idx, stats, err
 	}
