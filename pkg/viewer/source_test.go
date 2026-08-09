@@ -3,6 +3,9 @@ package viewer
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sort"
@@ -11,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/team-poem/kleos/pkg/prlink"
 	"github.com/team-poem/kleos/pkg/syncer"
 )
 
@@ -124,6 +128,70 @@ func TestStoreSourceServesTeammateSessions(t *testing.T) {
 	status, body = get(t, server, "/c/beef12")
 	if status != 200 || !strings.Contains(body, "confirmed") {
 		t.Fatalf("commit deep link: status=%d", status)
+	}
+}
+
+func TestStoreDeepLinkServesRedactedSessionToIndependentClients(t *testing.T) {
+	const (
+		redactedText = "shared synthetic redacted conversation"
+		rawText      = "synthetic raw conversation must stay hidden"
+	)
+
+	store := fixtureStore(t)
+	line, err := json.Marshal(map[string]any{
+		"type": "user", "timestamp": "2026-08-09T02:00:00Z",
+		"message": map[string]any{"content": redactedText},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.put("sessions/s1/redacted.jsonl", append(line, '\n'))
+	// A defensive poison object proves the viewer reads redacted.jsonl rather
+	// than a transcript object even if a malformed store contains one.
+	store.put("sessions/s1/transcript.jsonl", []byte(rawText+"\n"))
+
+	ts := httptest.NewServer((&Server{Source: FromStore(store, "synthetic team store")}).Handler())
+	defer ts.Close()
+
+	comment := prlink.Comment(ts.URL, prlink.Ref{Repo: "github.com/team-poem/kleos", Number: "159"}, []prlink.Session{{
+		ID: "s1", Title: "synthetic teammate session", Prompts: 1,
+	}})
+	start := strings.Index(comment, "](")
+	if start == -1 {
+		t.Fatalf("session link missing from comment:\n%s", comment)
+	}
+	start += len("](")
+	end := strings.Index(comment[start:], ")")
+	if end == -1 {
+		t.Fatalf("session link is malformed:\n%s", comment)
+	}
+	sessionURL := comment[start : start+end]
+	if want := ts.URL + "/s/s1"; sessionURL != want {
+		t.Fatalf("session link = %q, want %q", sessionURL, want)
+	}
+
+	for _, user := range []string{"author", "teammate"} {
+		t.Run(user, func(t *testing.T) {
+			client := &http.Client{}
+			resp, err := client.Get(sessionURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d", resp.StatusCode)
+			}
+			if !strings.Contains(string(body), redactedText) {
+				t.Fatal("redacted conversation missing")
+			}
+			if strings.Contains(string(body), rawText) {
+				t.Fatal("raw transcript content reached the viewer")
+			}
+		})
 	}
 }
 
