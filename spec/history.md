@@ -575,3 +575,34 @@ M4 스택(`m4/s3-backend` → `m4/store-read`)을 리뷰 가능한 상태로 만
 `kleos watch` 데몬 재시작(구버전이 index.json의 `prs`를 계속 지운다 — 이번에도
 사용자 아카이브에서 `#32` 역참조가 비어 있는 것으로 재확인, 데몬은 건드리지 않음) /
 파일럿 실행.
+
+## 2026-08-09 — file:// 스토어 object key confinement
+
+### 목적
+
+`file://` 스토어가 호출자가 전달한 object key를 그대로 로컬 경로와 결합하던
+경계를 보강했다. 잘못된 key가 설정된 스토어 루트 밖의 파일을 읽거나 쓰기 전에
+거부되고, 기존 `sessions/<id>/manifest.json` 및 `redacted.jsonl` 경로는 그대로
+동작해야 했다.
+
+### 진행·결정
+
+- `fileStore.resolve`를 추가해 빈 key, 절대 경로, Windows drive prefix, 역슬래시,
+  빈 경로 segment, `.` 및 `..` segment를 모두 filesystem 접근 전에 거부한다.
+- `Upload`와 `UploadData`는 검증된 경로에만 디렉터리를 만들고, `Get`도 같은 순수
+  경로 검증을 통과한 뒤에만 파일을 읽는다. S3 key 동작은 변경하지 않았다.
+- table-driven 합성 테스트는 모든 거부 key를 세 연산에 적용하고, 외부 sentinel
+  파일이 변하지 않으며 스토어 루트조차 생성되지 않는 것을 확인한다. 실제
+  transcript, manifest, 자격 증명이나 사용자 홈 출력은 사용하지 않았다.
+
+### 검증
+
+- `go test -race ./pkg/syncer` 통과.
+- `go vet ./...` 및 `go test -race ./...` 전체 저장소 검증 통과.
+
+### 이슈·다음 계약
+
+샌드박스 내부 첫 race 실행은 시스템 Go build cache 접근 제한으로 시작되지 않아,
+동일 명령을 허용된 로컬 검증 환경에서 다시 실행했다. 향후 file-store 연산을
+추가할 때도 object key는 `resolve`를 먼저 통과해야 하며, 외부 경로 접근을
+허용하는 예외 경로를 만들지 않는다.

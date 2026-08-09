@@ -72,12 +72,41 @@ type Store interface {
 
 type fileStore struct{ root string }
 
+func (s fileStore) resolve(relPath string) (string, error) {
+	if relPath == "" {
+		return "", fmt.Errorf("invalid file store object key %q: key must not be empty", relPath)
+	}
+	if strings.Contains(relPath, `\`) {
+		return "", fmt.Errorf("invalid file store object key %q: use forward slashes only", relPath)
+	}
+	if filepath.IsAbs(relPath) || strings.HasPrefix(relPath, "/") || hasWindowsDrivePrefix(relPath) {
+		return "", fmt.Errorf("invalid file store object key %q: key must be relative", relPath)
+	}
+	for _, segment := range strings.Split(relPath, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return "", fmt.Errorf("invalid file store object key %q: path segments must be non-empty and must not be . or ..", relPath)
+		}
+	}
+	return filepath.Join(s.root, filepath.FromSlash(relPath)), nil
+}
+
+func hasWindowsDrivePrefix(path string) bool {
+	if len(path) < 2 || path[1] != ':' {
+		return false
+	}
+	first := path[0]
+	return first >= 'a' && first <= 'z' || first >= 'A' && first <= 'Z'
+}
+
 func (s fileStore) target(relPath string) (string, error) {
-	path := filepath.Join(s.root, relPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	target, err := s.resolve(relPath)
+	if err != nil {
 		return "", err
 	}
-	return path, nil
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return "", err
+	}
+	return target, nil
 }
 
 func (s fileStore) Upload(relPath, sourcePath string) error {
@@ -101,7 +130,11 @@ func (s fileStore) UploadData(relPath string, data []byte) error {
 }
 
 func (s fileStore) Get(relPath string) ([]byte, error) {
-	data, err := os.ReadFile(filepath.Join(s.root, filepath.FromSlash(relPath)))
+	target, err := s.resolve(relPath)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(target)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("%s: %w", relPath, ErrNotFound)
 	}

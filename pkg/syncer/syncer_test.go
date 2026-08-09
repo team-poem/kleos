@@ -158,3 +158,75 @@ func TestFileStoreReadsBack(t *testing.T) {
 		t.Errorf("missing object err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestFileStoreRejectsInvalidKeysBeforeFilesystemAccess(t *testing.T) {
+	tests := []struct {
+		name string
+		key  func(parent string) string
+	}{
+		{name: "empty", key: func(string) string { return "" }},
+		{name: "current directory", key: func(string) string { return "." }},
+		{name: "root", key: func(string) string { return "/" }},
+		{name: "parent traversal", key: func(string) string { return "../outside.txt" }},
+		{name: "nested parent traversal", key: func(string) string { return "sessions/../../outside.txt" }},
+		{name: "current directory segment", key: func(string) string { return "sessions/./manifest.json" }},
+		{name: "empty segment", key: func(string) string { return "sessions//manifest.json" }},
+		{name: "backslash traversal", key: func(string) string { return `..\outside.txt` }},
+		{name: "backslash separator", key: func(string) string { return `sessions\s1\manifest.json` }},
+		{name: "windows drive", key: func(string) string { return "C:/outside.txt" }},
+		{name: "absolute", key: func(parent string) string { return filepath.Join(parent, "outside.txt") }},
+	}
+	operations := []struct {
+		name string
+		run  func(fileStore, string, string) error
+	}{
+		{
+			name: "upload",
+			run: func(store fileStore, key, source string) error {
+				return store.Upload(key, source)
+			},
+		},
+		{
+			name: "upload data",
+			run: func(store fileStore, key, _ string) error {
+				return store.UploadData(key, []byte("replacement"))
+			},
+		},
+		{
+			name: "get",
+			run: func(store fileStore, key, _ string) error {
+				_, err := store.Get(key)
+				return err
+			},
+		},
+	}
+
+	for _, test := range tests {
+		for _, operation := range operations {
+			t.Run(test.name+"/"+operation.name, func(t *testing.T) {
+				parent := t.TempDir()
+				root := filepath.Join(parent, "store")
+				outside := filepath.Join(parent, "outside.txt")
+				const sentinel = "outside data"
+				if err := os.WriteFile(outside, []byte(sentinel), 0o644); err != nil {
+					t.Fatal(err)
+				}
+
+				err := operation.run(fileStore{root: root}, test.key(parent), outside)
+				if err == nil || !strings.Contains(err.Error(), "invalid file store object key") {
+					t.Fatalf("error = %v, want actionable invalid-key error", err)
+				}
+				data, err := os.ReadFile(outside)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(data) != sentinel {
+					t.Fatalf("outside file changed to %q", data)
+				}
+				if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("store root was touched: %v", err)
+				}
+			})
+		}
+	}
+}
