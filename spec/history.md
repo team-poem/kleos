@@ -708,3 +708,46 @@ writer 충돌 감지는 프로세스를 자동 종료하거나 private archive�
 새 CLI 플래그는 side effect 코드에서 즉석 검색하지 않고 해당 명령의 parser에서
 먼저 허용 여부와 값을 검증한다. 선택적 값 플래그는 help의 공개 계약과 parser가
 함께 표현해야 하며, 필수 값 플래그 뒤에 다른 플래그가 오면 값으로 소비하지 않는다.
+
+## 2026-08-10 — 이슈 #3·#4·#5 수정본을 현재 main으로 통합
+
+### 목적
+
+`codex/m4-localhost-deeplink-test`에 쌓인 네 커밋(이슈 #3·#4·#5 수정 + M4 딥링크
+합성 테스트)은 PR #2가 머지되기 전의 main(`a0455e5`)을 베이스로 하고 있었다.
+그 사이 main은 `a270901`로 올라가면서 `54d2948`(pr-comment 인자 파싱 수정,
+repo 없는 `--post` 가드)을 포함했고, 이슈 #5 수정본이 **같은 함수를 독립적으로
+다시 썼다**. 그대로 두면 통합 시 충돌하거나 더 나쁘게는 `54d2948`의 수정이 조용히
+사라진다. 로컬 통합 브랜치 `integration/loopx-issues-345`에서 실제로 합쳐 보고
+어떤 결정이 필요한지 확정하는 것이 목적이다.
+
+### 진행·결정
+
+- `origin/main`(`a270901`)에서 브랜치를 떼고 네 커밋을 순서대로 cherry-pick 했다.
+  충돌은 `spec/history.md`(양쪽이 각자 새 섹션을 덧붙임 — 둘 다 보존)와
+  `pkg/cli/cli.go`·`pkg/cli/cli_test.go` 두 곳에서 났다.
+- `runPRComment`은 이슈 #5의 `parsePRCommentArgs`를 택했다. 이 파서는 `--viewer`의
+  값을 명시적으로 소비하므로 `54d2948`이 고친 버그를 그대로 포함하면서, 값 누락과
+  알 수 없는 플래그까지 archive를 읽기 전에 거부한다. 즉 상위 호환이다.
+- `positionalArg`는 남겼다. `runShow`가 계속 쓴다. 반면 `flagValue`는 이슈 #5
+  수정으로 호출자가 전부 사라져 죽은 코드가 되므로 지웠다.
+- repo 없는 `--post` 가드(`postComment`의 `ref.Repo == ""`)는 양쪽이 겹치지 않아
+  그대로 살아남았다.
+- 테스트 파일은 두 브랜치가 각각 독립적으로 `pkg/cli/cli_test.go`를 새로 만든
+  상태였다. 이름 충돌이 없어 양쪽 함수를 모두 합쳤다.
+- **`TestParsePRCommentArgs`에 케이스를 하나 추가했다.** 기존 케이스는 ref가 값
+  플래그보다 *앞*에 오는 배치(`... #12 --post --viewer <url>`)만 덮고 있어서,
+  `54d2948`이 실제로 고친 회귀(`--viewer <url> 159` — ref가 값 플래그 *뒤*)를
+  고정하는 케이스가 통합 후 사라질 뻔했다. `ref after a value flag`로 다시 박았다.
+
+### 검증
+
+- `gofmt -l .` 무출력, `git diff --check` 통과.
+- `go build ./...`, `go vet ./...` 통과.
+- `go test -race -count=1 ./...` 12개 패키지 전부 통과.
+
+### 남은 것
+
+이 브랜치는 로컬 전용이다. push·PR·머지·이슈 종료는 사용자 승인 대기 항목으로
+LoopX에 게이트로 기록해 두었다. 통합 자체가 검증되었을 뿐, main에 올릴지는
+사용자 결정이다.
