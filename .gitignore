@@ -1,2 +1,5 @@
-/kleos
+.codex/
 .DS_Store
+.local/
+.loopx/
+/kleos
